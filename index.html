@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <title>Cargo Empire 3D</title>
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #60a5fa;
+      font-family: 'Segoe UI', 'Fredoka', system-ui, -apple-system, sans-serif;
+      touch-action: none;
+    }
+    body.ios-native .desktop-only { display: none !important; }
+    body.ios-native #controls-hint { display: none !important; }
+    .mobile-only { display: none; }
+    body.ios-native .mobile-only { display: inline; }
+    body.ads-disabled .cg-ad-only { display: none !important; }
+    #loading-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: radial-gradient(circle at 50% 35%, #38bdf8 0%, #0284c7 48%, #1e3a8a 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #fff;
+      transition: opacity 0.35s ease;
+    }
+    #loading-screen.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .load-badge {
+      font-size: 56px;
+      line-height: 1;
+      filter: drop-shadow(0 6px 14px rgba(0,0,0,0.35));
+      animation: loadBob 1.3s ease-in-out infinite alternate;
+    }
+    @keyframes loadBob {
+      from { transform: translateY(0) scale(1); }
+      to { transform: translateY(-8px) scale(1.06); }
+    }
+    .load-title {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      text-shadow: 0 3px 0 #1e3a8a, 0 8px 20px rgba(0,0,0,0.35);
+      margin: 0;
+    }
+    .load-bar {
+      width: 240px;
+      max-width: 78vw;
+      height: 12px;
+      background: rgba(15, 23, 42, 0.38);
+      border: 2px solid rgba(255,255,255,0.45);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .load-bar-fill {
+      height: 100%;
+      width: 35%;
+      background: linear-gradient(90deg, #fde047, #4ade80);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    #loading-status {
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0.92;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    }
+    #sys-toast {
+      position: fixed;
+      top: calc(14px + var(--sat));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94);
+      border: 2px solid #38bdf8;
+      color: #f8fafc;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      z-index: 80;
+      display: none;
+      max-width: 90vw;
+      text-align: center;
+      pointer-events: none;
+    }
+    #pause-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.8);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 55;
+    }
+    .pause-row {
+      background: #fff;
+      border: 2px solid #cbd5e1;
+      border-radius: 13px;
+      padding: 9px 12px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 13px;
+      color: #0f172a;
+    }
+    .pause-row button {
+      background: linear-gradient(180deg, #22c55e, #16a34a);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 6px 13px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+      min-width: 86px;
+    }
+    .pause-row button.off {
+      background: linear-gradient(180deg, #64748b, #475569);
+    }
+    .pause-controls-box {
+      background: #eff6ff;
+      border: 1.5px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 8px 10px;
+      margin: 8px 0;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e3a8a;
+      line-height: 1.4;
+      text-align: center;
+    }
+    .pause-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .pause-actions button {
+      border: none;
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-weight: 900;
+      font-size: 12.5px;
+      color: #fff;
+      cursor: pointer;
+    }
+    .pause-actions button.resume {
+      grid-column: span 2;
+      background: linear-gradient(180deg, #22c55e, #15803d);
+      font-size: 14px;
+      padding: 11px;
+      box-shadow: 0 3px 0 #14532d;
+    }
+    .pause-actions button.secondary {
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
+      box-shadow: 0 3px 0 #1d4ed8;
+    }
+    .pause-actions button.danger {
+      background: linear-gradient(180deg, #ef4444, #dc2626);
+      box-shadow: 0 3px 0 #991b1b;
+    }
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      padding: calc(10px + var(--sat)) calc(14px + var(--sar)) 10px calc(14px + var(--sal));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+      contain: layout style;
+    }
+    .hud-col {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .pill {
+      position: relative;
+      background: linear-gradient(180deg, #4ade80 0%, #22c55e 52%, #16a34a 100%);
+      border: 2px solid #15803d;
+      border-radius: 999px;
+      padding: 4px 12px 4px 6px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 16px;
+      line-height: 1.2;
+      letter-spacing: 0.2px;
+      text-shadow: 0 1px 0 rgba(0,0,0,0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 3px 0 #14532d, 0 5px 12px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+    }
+    .pill.blue {
+      background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 52%, #2563eb 100%);
+      border-color: #1d4ed8;
+      box-shadow: 0 3px 0 #1e3a8a, 0 5px 10px rgba(0,0,0,0.2), inset 0 2px 0 rgba(255,255,255,0.4);
+      font-size: 12px;
+      padding: 4px 10px;
+    }
+    .pill.amber {
+      background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 52%, #d97706 100%);
+      border-color: #b45309;
+      box-shadow: 0 3px 0 #78350f, 0 5px 10px rgba(0,0,0,0.2), inset 0 2px 0 rgba(255,255,255,0.4);
+      font-size: 11px;
+      padding: 4px 10px;
+    }
+    .pill.debt {
+      background: linear-gradient(180deg, #f87171 0%, #ef4444 52%, #dc2626 100%);
+      border-color: #991b1b;
+      box-shadow: 0 3px 0 #7f1d1d, 0 5px 14px rgba(220, 38, 38, 0.35), inset 0 2px 0 rgba(255,255,255,0.35);
+    }
+    .pill.bill-risk {
+      background: linear-gradient(180deg, #f87171 0%, #dc2626 55%, #b91c1c 100%);
+      border-color: #fecaca;
+      box-shadow: 0 3px 0 #7f1d1d, 0 5px 14px rgba(220, 38, 38, 0.45), inset 0 2px 0 rgba(255,255,255,0.35);
+      animation: pulseTab 0.9s infinite alternate;
+    }
+    .cycle-pnl {
+      font-size: 11px;
+      font-weight: 900;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.28);
+      letter-spacing: 0.1px;
+    }
+    .cycle-pnl.good { color: #bbf7d0; }
+    .cycle-pnl.tight { color: #fef08a; }
+    .cycle-pnl.loss { color: #fecaca; background: rgba(127, 29, 29, 0.55); }
+    .pill.rush-day {
+      background: linear-gradient(180deg, #fb923c 0%, #ef4444 55%, #b91c1c 100%);
+      border-color: #fde047;
+      box-shadow: 0 3px 0 #7f1d1d, 0 6px 16px rgba(239, 68, 68, 0.48), inset 0 2px 0 rgba(255,255,255,0.4);
+      animation: pulseTab 0.85s infinite alternate;
+    }
+    .cash-icon {
+      width: 22px; height: 22px;
+      background: radial-gradient(circle at 32% 30%, #fef08a 0%, #facc15 48%, #ca8a04 100%);
+      border: 2px solid #a16207;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      color: #fff;
+      font-weight: 900;
+      text-shadow: 0 1px 0 #92400e;
+      box-shadow: inset 0 1px 2px rgba(255,255,255,0.7), 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .ad-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: auto;
+      align-items: flex-end;
+    }
+    .ad-btn {
+      background: linear-gradient(180deg, #fbbf24 0%, #f97316 55%, #ea580c 100%);
+      border: 2px solid #c2410c;
+      border-radius: 12px;
+      padding: 6px 11px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      line-height: 1.2;
+      text-shadow: 0 1px 0 rgba(0,0,0,0.4);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      box-shadow: 0 3px 0 #9a3412, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .ad-btn:hover { transform: translateY(-1px) scale(1.02); filter: brightness(1.06); }
+    .ad-btn:active { transform: translateY(2px) scale(0.98); }
+    .ad-btn.purple {
+      background: linear-gradient(180deg, #a78bfa 0%, #8b5cf6 55%, #7c3aed 100%);
+      border-color: #5b21b6;
+      box-shadow: 0 3px 0 #4c1d95, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+    }
+    .ad-btn.wheel {
+      background: linear-gradient(180deg, #f472b6 0%, #ec4899 55%, #db2777 100%);
+      border-color: #9d174d;
+      box-shadow: 0 3px 0 #831843, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+    }
+    .ad-btn.skins {
+      background: linear-gradient(180deg, #34d399 0%, #10b981 55%, #059669 100%);
+      border-color: #047857;
+      box-shadow: 0 3px 0 #065f46, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+    }
+    .ad-btn.daily {
+      background: linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #d97706 100%);
+      border-color: #92400e;
+      color: #fff;
+      box-shadow: 0 3px 0 #78350f, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.45);
+    }
+    .ad-btn.daily.ready {
+      animation: pulseTab 0.95s infinite alternate;
+    }
+    #daily-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 48;
+    }
+    .daily-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      margin: 10px 0 14px;
+    }
+    .daily-card {
+      background: #fff;
+      border: 2px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 7px 4px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .daily-card.day7 {
+      grid-column: span 2;
+      background: linear-gradient(180deg, #fefce8, #fef08a);
+      border-color: #eab308;
+    }
+    .daily-card.claimed {
+      background: #f0fdf4;
+      border-color: #22c55e;
+      opacity: 0.78;
+    }
+    .daily-card.current {
+      background: linear-gradient(180deg, #fffbeb, #fde68a);
+      border-color: #f59e0b;
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+    }
+    .daily-day { font-size: 11px; font-weight: 900; color: #475569; }
+    .daily-ico { font-size: 20px; line-height: 1.1; }
+    .daily-amt { font-size: 12px; font-weight: 900; color: #15803d; }
+    #skin-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 44;
+    }
+    .skin-tabs {
+      display: flex;
+      gap: 6px;
+      margin: 8px 0 10px;
+    }
+    .skin-tab {
+      flex: 1;
+      border: 2px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+      border-radius: 12px;
+      padding: 7px 6px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .skin-tab.active {
+      background: linear-gradient(180deg, #10b981, #059669);
+      border-color: #047857;
+      color: #fff;
+    }
+    .skin-swatch {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 2px solid #0f172a;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .skin-swatch span { flex: 1; display: block; }
+    .skin-btns { display: flex; gap: 5px; }
+    .skin-btns button.ad-unlock {
+      background: linear-gradient(180deg, #a78bfa, #7c3aed);
+    }
+    .skin-btns button.equip {
+      background: linear-gradient(180deg, #22c55e, #16a34a);
+    }
+    .ad-btn.promo {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%);
+      border-color: #075985;
+      box-shadow: 0 3px 0 #0c4a6e, 0 5px 10px rgba(0,0,0,0.22), inset 0 2px 0 rgba(255,255,255,0.4);
+    }
+    .ad-btn:disabled { opacity: 0.65; cursor: default; transform: none; }
+
+    .shop-tabs {
+      display: none;
+      gap: 4px;
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.72);
+      padding: 3px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255,255,255,0.25);
+    }
+    .shop-tab {
+      border: none;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-weight: 800;
+      font-size: 11px;
+      cursor: pointer;
+      color: #cbd5e1;
+      background: transparent;
+      transition: all 0.15s ease;
+    }
+    .shop-tab.active {
+      background: linear-gradient(180deg, #38bdf8, #0284c7);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(2,132,199,0.45);
+    }
+    .shop-tab.intl-new {
+      background: linear-gradient(180deg, #fbbf24, #d97706);
+      color: #fff;
+      animation: pulseTab 1.2s infinite alternate;
+    }
+    @keyframes pulseTab {
+      0% { transform: scale(1); }
+      100% { transform: scale(1.06); }
+    }
+    #intl-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 42;
+    }
+    #promo-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+    }
+    .promo-card {
+      background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+      border: 4px solid #0284c7;
+      border-radius: 24px;
+      padding: 20px 22px;
+      max-width: 440px;
+      width: 94%;
+      position: relative;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+    }
+    .promo-tier {
+      background: #fff;
+      border: 2px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .promo-tier.active {
+      border-color: #22c55e;
+      background: #f0fdf4;
+    }
+    .promo-tier h4 { margin: 0 0 2px; font-size: 14px; color: #0f172a; }
+    .promo-tier p { margin: 0; font-size: 11px; color: #475569; font-weight: 600; }
+    .promo-tier button {
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .promo-tier button.stop { background: #ef4444; }
+    .promo-tier button:disabled { opacity: 0.5; cursor: default; }
+
+    .brand-card {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      border: 2px solid #075985;
+      border-radius: 16px;
+      padding: 5px 10px 6px 6px;
+      box-shadow: 0 3px 0 #0c4a6e, 0 5px 10px rgba(0,0,0,0.2), inset 0 2px 0 rgba(255,255,255,0.35);
+      min-width: 190px;
+    }
+    .brand-face {
+      width: 42px; height: 42px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid #fde047;
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+      line-height: 1;
+      flex-shrink: 0;
+      transition: transform 0.2s ease;
+    }
+    .brand-face.pop { animation: facePop 0.45s ease; }
+    @keyframes facePop { 0% { transform: scale(1); } 40% { transform: scale(1.35) rotate(-8deg); } 100% { transform: scale(1); } }
+    .brand-main { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .brand-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #fff; font-weight: 900; font-size: 13px; text-shadow: 0 1px 0 rgba(0,0,0,0.45); }
+    .brand-flow { font-size: 11px; background: rgba(0,0,0,0.25); padding: 1px 7px; border-radius: 999px; }
+    .brand-stars { display: flex; gap: 2px; font-size: 18px; line-height: 1; }
+    .brand-stars i { font-style: normal; color: rgba(15,23,42,0.4); text-shadow: 0 1px 0 rgba(255,255,255,0.25); transition: color 0.3s, transform 0.3s; }
+    .brand-stars i.on { color: #fde047; text-shadow: 0 1px 0 #a16207, 0 0 6px rgba(253,224,71,0.7); }
+    .brand-stars i.half { color: #facc15; opacity: 0.6; }
+    .brand-bar { height: 8px; background: rgba(0,0,0,0.35); border-radius: 999px; overflow: hidden; border: 1px solid rgba(255,255,255,0.25); }
+    .brand-bar-fill { height: 100%; width: 50%; border-radius: 999px; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); background-size: 200px 100%; transition: width 0.4s ease; }
+    .demand-badge {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%);
+      border: 2px solid #075985;
+      border-radius: 12px;
+      padding: 4px 10px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      line-height: 1.25;
+      text-shadow: 0 1px 0 rgba(0,0,0,0.4);
+      box-shadow: 0 3px 0 #0c4a6e, 0 5px 10px rgba(0,0,0,0.2), inset 0 2px 0 rgba(255,255,255,0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      align-items: flex-start;
+    }
+    .demand-sub {
+      font-size: 10px;
+      font-weight: 700;
+      color: #e0f2fe;
+      opacity: 0.92;
+    }
+
+    /* Lucky Wheel Modal */
+    #wheel-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+    }
+    .wheel-card {
+      background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+      border: 4px solid #2563eb;
+      border-radius: 26px;
+      padding: 20px 26px 24px;
+      text-align: center;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+      max-width: 380px;
+      width: 92%;
+      position: relative;
+    }
+    .wheel-title {
+      margin: 0 0 10px;
+      font-size: 24px;
+      font-weight: 900;
+      color: #1e3a8a;
+    }
+    .wheel-wrap {
+      position: relative;
+      width: 270px;
+      height: 270px;
+      margin: 8px auto 14px;
+    }
+    .wheel-pointer {
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0; height: 0;
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-top: 26px solid #ef4444;
+      filter: drop-shadow(0 3px 3px rgba(0,0,0,0.35));
+      z-index: 5;
+    }
+    #wheel-canvas {
+      width: 270px;
+      height: 270px;
+      border-radius: 50%;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+      transition: transform 4.2s cubic-bezier(0.14, 0.85, 0.22, 1);
+    }
+    #wheel-result {
+      min-height: 24px;
+      font-weight: 900;
+      font-size: 16px;
+      color: #15803d;
+      margin-bottom: 10px;
+    }
+    .wheel-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+    .wheel-close {
+      position: absolute;
+      top: 10px; right: 12px;
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      width: 30px; height: 30px;
+      border-radius: 50%;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    #bill-banner {
+      position: fixed;
+      bottom: calc(46px + var(--sab));
+      left: calc(14px + var(--sal));
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      border: 2px solid #fca5a5;
+      color: #ffffff;
+      padding: 8px 11px;
+      border-radius: 13px;
+      font-weight: 900;
+      font-size: 11px;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+      display: none;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      z-index: 25;
+      max-width: 265px;
+      box-shadow: 0 4px 0 #7f1d1d, 0 8px 22px rgba(220, 38, 38, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      animation: billSlideIn 0.25s ease-out;
+    }
+    @keyframes billSlideIn {
+      from { opacity: 0; transform: translateX(-14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .bill-breakdown {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fef2f2;
+      background: rgba(0, 0, 0, 0.24);
+      padding: 3px 7px;
+      border-radius: 7px;
+      width: 100%;
+    }
+    .bill-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      width: 100%;
+    }
+    #bill-banner button {
+      flex: 1;
+      background: #ffffff;
+      color: #b91c1c;
+      border: none;
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 2px 0 #fecaca;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    #bill-banner button:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    #bill-banner button.pay-now {
+      background: #fef08a;
+      color: #713f12;
+      box-shadow: 0 2px 0 #ca8a04;
+    }
+
+    .tut-glow {
+      animation: tutGlow 1s ease-in-out infinite;
+      outline: 3px solid #facc15;
+      outline-offset: 2px;
+      border-radius: 12px;
+    }
+    @keyframes tutGlow {
+      0%, 100% { box-shadow: 0 0 4px 2px rgba(250, 204, 21, 0.4); }
+      50% { box-shadow: 0 0 16px 6px rgba(250, 204, 21, 0.95); }
+    }
+    #tutorial-card { max-width: 520px; }
+    #tut-desc { max-height: 96px; overflow-y: auto; }
+
+    #controls-hint {
+      position: fixed;
+      bottom: calc(10px + var(--sab));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.86);
+      border: 1.5px solid rgba(255,255,255,0.2);
+      color: #f8fafc;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      pointer-events: none;
+      z-index: 10;
+      white-space: nowrap;
+    }
+    #tutorial-card {
+      position: fixed;
+      bottom: calc(42px + var(--sab));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94);
+      border: 2px solid #facc15;
+      border-radius: 14px;
+      padding: 8px 14px;
+      color: #f8fafc;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 28;
+      max-width: 440px;
+      width: 92%;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+    .tut-step-badge {
+      background: linear-gradient(180deg, #fde047, #f59e0b);
+      color: #0f172a;
+      font-weight: 900;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .tut-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    #tut-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.25;
+    }
+    #tut-desc {
+      font-size: 11px;
+      font-weight: 600;
+      color: #cbd5e1;
+      line-height: 1.25;
+    }
+    .tut-prog {
+      width: 100%;
+      height: 4px;
+      background: rgba(255,255,255,0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+    #tut-prog-fill {
+      height: 100%;
+      width: 20%;
+      background: linear-gradient(90deg, #facc15, #4ade80);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    #btn-tut-skip {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #cbd5e1;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #btn-tut-skip:hover { background: rgba(255,255,255,0.2); color: #fff; }
+    #joystick-zone { position: fixed; inset: 0; z-index: 5; }
+    #joystick-base {
+      position: fixed;
+      width: 100px; height: 100px;
+      border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.55);
+      background: rgba(255,255,255,0.18);
+      transform: translate(-50%, -50%);
+      display: none;
+      pointer-events: none;
+      z-index: 6;
+    }
+    #joystick-knob {
+      position: absolute;
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.92);
+      box-shadow: 0 3px 8px rgba(0,0,0,0.25);
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    #mode-switch {
+      position: fixed;
+      bottom: calc(10px + var(--sab));
+      right: calc(12px + var(--sar));
+      z-index: 30;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .mode-btn {
+      background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+      border: 1.5px solid rgba(255,255,255,0.25);
+      border-radius: 999px;
+      padding: 5px 11px;
+      color: #f8fafc;
+      font-weight: 800;
+      font-size: 11px;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.28);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .mode-btn:hover { transform: translateY(-1px); filter: brightness(1.12); }
+    .mode-btn.debug-active {
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+      border-color: #fef08a;
+      color: #fff;
+    }
+    #debug-drawer {
+      position: fixed;
+      bottom: 58px;
+      right: 18px;
+      width: 300px;
+      max-height: 72vh;
+      overflow-y: auto;
+      z-index: 35;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 2px solid #f59e0b;
+      border-radius: 16px;
+      padding: 12px 14px;
+      color: #f8fafc;
+      font-size: 12px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }
+    .dbg-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,0.14);
+      padding-bottom: 6px;
+      font-weight: 900;
+      color: #fbbf24;
+      font-size: 13px;
+    }
+    .dbg-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .dbg-row label {
+      font-weight: 700;
+      color: #cbd5e1;
+      flex: 1;
+    }
+    .dbg-row input[type="number"] {
+      width: 82px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      color: #fde047;
+      padding: 3px 6px;
+      font-weight: 800;
+      font-size: 12px;
+      text-align: right;
+    }
+    .dbg-row input[type="range"] {
+      width: 96px;
+      accent-color: #f59e0b;
+    }
+    .dbg-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+    .dbg-val {
+      min-width: 36px;
+      text-align: right;
+      color: #fde047;
+      font-weight: 800;
+    }
+    .dbg-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255,255,255,0.14);
+    }
+    .dbg-actions button {
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #fde047;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-weight: 800;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .dbg-actions button:hover { background: #334155; }
+    .dbg-actions button.primary {
+      grid-column: span 2;
+      background: linear-gradient(180deg, #f59e0b, #d97706);
+      border-color: #fef08a;
+      color: #fff;
+    }
+    #dbg-json-preview {
+      background: #0b1120;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #86efac;
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      padding: 6px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 82px;
+      overflow-y: auto;
+    }
+    .floating-text {
+      position: fixed;
+      color: #86efac;
+      font-weight: 900;
+      font-size: 18px;
+      -webkit-text-stroke: 1px #14532d;
+      text-shadow: 0 2px 0 #14532d, 0 4px 8px rgba(0,0,0,0.4);
+      pointer-events: none;
+      z-index: 20;
+      animation: floatUp 0.95s ease-out forwards;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(1.1); }
+    }
+    .ach-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      font-size: 11px;
+      padding: 4px 10px;
+      white-space: nowrap;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .ach-btn:hover { transform: translateY(-1px) scale(1.03); filter: brightness(1.06); }
+    .ach-btn.has-claim {
+      background: linear-gradient(180deg, #fde047 0%, #f59e0b 52%, #ea580c 100%);
+      border-color: #9a3412;
+      animation: pulseTab 1.0s infinite alternate;
+    }
+    #ach-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 45;
+    }
+    .ach-row {
+      background: #fff;
+      border: 2px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .ach-row.unlocked { border-color: #f59e0b; background: #fffbeb; }
+    .ach-row.claimed { border-color: #22c55e; background: #f0fdf4; opacity: 0.88; }
+    .ach-info { flex: 1; text-align: left; }
+    .ach-info h4 { margin: 0 0 2px; font-size: 14px; color: #0f172a; }
+    .ach-info p { margin: 0 0 5px; font-size: 11px; color: #475569; font-weight: 700; }
+    .ach-bar {
+      width: 100%;
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .ach-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #22c55e);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    .ach-claim-btn {
+      background: linear-gradient(180deg, #f59e0b, #d97706);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 2px 0 #92400e;
+    }
+    .ach-claim-btn.claimed {
+      background: #22c55e;
+      box-shadow: none;
+      cursor: default;
+    }
+    .ach-claim-btn:disabled:not(.claimed) {
+      background: #94a3b8;
+      box-shadow: none;
+      cursor: default;
+    }
+    #ach-toast {
+      position: fixed;
+      top: calc(96px + var(--sat));
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(180deg, #fde047 0%, #f59e0b 60%, #d97706 100%);
+      border: 2px solid #92400e;
+      border-radius: 14px;
+      padding: 6px 14px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      text-shadow: 0 1px 0 rgba(0,0,0,0.4);
+      box-shadow: 0 4px 0 #78350f, 0 8px 18px rgba(0,0,0,0.3), inset 0 2px 0 rgba(255,255,255,0.5);
+      z-index: 38;
+      display: none;
+      cursor: pointer;
+      text-align: center;
+    }
+    .debt-warning {
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+      background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+      border: 2px solid #fecaca;
+      border-radius: 10px;
+      padding: 4px 9px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      text-shadow: 0 1px 1px rgba(0,0,0,0.45);
+      box-shadow: 0 3px 0 #450a0a, 0 6px 14px rgba(220,38,38,0.4);
+      animation: pulseTab 0.9s infinite alternate;
+      min-width: 175px;
+    }
+    .debt-meter {
+      width: 100%;
+      height: 5px;
+      background: rgba(0,0,0,0.35);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    #debt-meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #fde047, #f97316, #ef4444);
+      border-radius: 999px;
+      transition: width 0.2s ease;
+    }
+    #bankrupt-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.86);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+    }
+    .bankrupt-card {
+      background: linear-gradient(180deg, #fff5f5 0%, #fee2e2 100%);
+      border: 5px solid #dc2626;
+      border-radius: 26px;
+      padding: 24px 26px;
+      max-width: 420px;
+      width: 92%;
+      text-align: center;
+      box-shadow: 0 22px 50px rgba(0,0,0,0.6), inset 0 3px 0 rgba(255,255,255,0.7);
+    }
+    .bankrupt-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: rgba(255,255,255,0.75);
+      border: 2px solid #fca5a5;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #1e293b;
+      text-align: left;
+    }
+    .bankrupt-stats .wide { grid-column: span 2; color: #b91c1c; text-align: center; font-size: 14px; }
+    .bankrupt-meta {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 900;
+      color: #991b1b;
+      background: #fecaca;
+      border: 1.5px solid #f87171;
+      border-radius: 999px;
+      padding: 2px 10px;
+      margin-bottom: 6px;
+      letter-spacing: 0.3px;
+    }
+    .bankrupt-diagnosis {
+      background: #fffbeb;
+      border: 2px solid #f59e0b;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #78350f;
+      font-weight: 700;
+    }
+    .bankrupt-diagnosis b { color: #9a3412; font-weight: 900; }
+    .bankrupt-diagnosis .tip-line {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed #fbbf24;
+      color: #1e293b;
+      font-weight: 800;
+    }
+    .bankrupt-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* Responsive modal & HUD polish for CrazyGames 800x450 iframe & iOS mobile devices */
+    .promo-card, .wheel-card, .bankrupt-card {
+      max-height: calc(92vh - var(--sat) - var(--sab));
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+    #skin-list, #ach-list, #promo-list, #tut-desc {
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+    @media (max-width: 960px), (max-height: 540px) {
+      #hud { padding: calc(6px + var(--sat)) calc(8px + var(--sar)) 6px calc(8px + var(--sal)); gap: 6px; }
+      .hud-col { gap: 3px; }
+      .pill { font-size: 13px; padding: 3px 9px 3px 5px; gap: 4px; }
+      .pill.blue, .pill.amber { font-size: 11px; padding: 3px 8px; }
+      .cash-icon { width: 18px; height: 18px; font-size: 11px; }
+      .brand-card { min-width: 158px; padding: 4px 8px 4px 5px; gap: 6px; border-radius: 13px; }
+      .brand-face { width: 32px; height: 32px; font-size: 20px; border-width: 2px; }
+      .brand-top { font-size: 11px; }
+      .brand-stars { font-size: 14px; }
+      .brand-bar { height: 6px; }
+      .ad-buttons { gap: 4px; }
+      .ad-btn { font-size: 11px; padding: 5px 8px; border-radius: 10px; }
+      #upkeep-detail { display: none; }
+      #controls-hint { display: none; }
+      #tutorial-card { bottom: calc(10px + var(--sab)); max-width: 390px; padding: 6px 10px; }
+      #bill-banner { bottom: calc(10px + var(--sab)); left: calc(8px + var(--sal)); max-width: 245px; padding: 6px 9px; }
+      #mode-switch { bottom: calc(8px + var(--sab)); right: calc(8px + var(--sar)); gap: 4px; }
+      .mode-btn { padding: 4px 9px; font-size: 11px; }
+      .wheel-card { padding: 14px 18px 16px; }
+      .wheel-title { font-size: 19px; margin-bottom: 6px; }
+      .wheel-wrap, #wheel-canvas { width: 196px; height: 196px; }
+      .bankrupt-card { padding: 16px 18px; }
+      .promo-card { padding: 14px 16px; }
+    }
+    @media (max-width: 600px) {
+      #hud { padding: calc(5px + var(--sat)) calc(6px + var(--sar)) 5px calc(6px + var(--sal)); }
+      .brand-card { min-width: 136px; }
+      .ad-btn { font-size: 11px; padding: 4px 7px; }
+      #tutorial-card { width: 94%; bottom: calc(48px + var(--sab)); }
+      #bill-banner { bottom: calc(48px + var(--sab)); }
+    }
+  </style>
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="load-badge">📦</div>
+    <h1 class="load-title">Cargo Empire 3D</h1>
+    <div class="load-bar"><div id="load-bar-fill" class="load-bar-fill"></div></div>
+    <div id="loading-status">Loading 3D Cargo Hub...</div>
+  </div>
+  <div id="sys-toast"></div>
+  <div id="hud">
+    <div class="hud-col" style="align-items:flex-start;">
+      <div id="cash-pill" class="pill">
+        <div class="cash-icon">$</div>
+        <span id="cash-display">$40</span>
+      </div>
+      <div id="debt-warning" class="debt-warning">
+        <span id="debt-text">⚠️ IN DEBT! Limit: -$80 • ⏱️ 25s</span>
+        <div class="debt-meter"><div id="debt-meter-fill"></div></div>
+      </div>
+      <div class="pill blue">
+        <span>📦 Carrying: <span id="carry-display">0 / 4</span></span>
+      </div>
+      <div class="brand-card">
+        <div id="brand-face" class="brand-face">🙂</div>
+        <div class="brand-main">
+          <div class="brand-top">
+            <span id="brand-display" class="brand-tier">🥈 Trusted</span>
+            <span class="brand-flow">👥 <span id="demand-display">1.0x</span></span>
+          </div>
+          <div id="brand-stars" class="brand-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
+          <div class="brand-bar"><div id="brand-bar-fill" class="brand-bar-fill"></div></div>
+          <span id="sat-display" style="display:none">75%</span>
+        </div>
+      </div>
+      <div id="expenses-pill" class="pill amber" style="flex-direction:column; align-items:flex-start; gap:2px; border-radius:12px; padding:5px 10px;">
+        <span>🧾 Bill: <span id="bill-timer">60s</span> (<span id="upkeep-display">-$49</span>)</span>
+        <span id="cycle-pnl" class="cycle-pnl tight">📈 Cycle: +$0 vs -$49</span>
+        <span id="upkeep-detail" style="font-size:11px; font-weight:700; opacity:0.92;">🏠$28 🚚$11 👷$0 ⚡$10 📣$0</span>
+      </div>
+    </div>
+
+    <div class="hud-col" style="align-items:center; pointer-events:none;">
+      <div style="display:flex; gap:6px; align-items:center;">
+        <div id="day-pill" class="pill amber" style="font-size:12px; padding:5px 11px;">
+          <span id="day-display">☀️ Day 1</span>
+        </div>
+        <div id="fleet-pill" class="pill blue" style="font-size:13px; padding:5px 13px;">
+          <span>🚚 Fleet Lv. <span id="fleet-level">1</span></span>
+        </div>
+      </div>
+      <div class="pill" style="font-size:11px; padding:4px 11px;">
+        <span>📬 Shipped: <span id="shipped-display">0</span></span>
+      </div>
+      <button id="btn-achievements" class="pill amber ach-btn">
+        🏆 Achievements <span id="ach-badge">[0/10]</span>
+      </button>
+      <div id="shop-tabs" class="shop-tabs">
+        <button id="tab-domestic" class="shop-tab active">🏢 Domestic</button>
+        <button id="tab-intl" class="shop-tab intl-new">✈️ Intl. Cargo [UNLOCK!]</button>
+      </div>
+    </div>
+
+    <div class="ad-buttons">
+      <button id="btn-daily" class="ad-btn daily">
+        🎁 Daily <span id="daily-badge" style="font-size:11px; opacity:0.95;">[CLAIM!]</span>
+      </button>
+      <button id="btn-skins" class="ad-btn skins">
+        🎨 Skins &amp; Decor <span style="font-size:10px; opacity:0.92;">[SHOP]</span>
+      </button>
+      <button id="btn-promo" class="ad-btn promo">
+        📣 Business Ads <span id="promo-badge" style="font-size:10px; opacity:0.92;">[OFF]</span>
+      </button>
+      <button id="btn-wheel" class="ad-btn wheel">
+        🎡 Lucky Wheel <span id="wheel-badge" style="font-size:10px; opacity:0.92;">[FREE]</span>
+      </button>
+      <button id="btn-ad-speed" class="ad-btn cg-ad-only">
+        ⚡ 2x Fleet Speed (45s) <span style="font-size:11px; opacity:0.9;">[AD]</span>
+      </button>
+      <button id="btn-ad-cash" class="ad-btn purple cg-ad-only">
+        💰 +$80 Cash <span style="font-size:11px; opacity:0.9;">[AD]</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="daily-modal">
+    <div class="promo-card" style="border-color:#f59e0b; max-width:460px; text-align:center;">
+      <button id="btn-daily-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="color:#b45309; margin-bottom:2px;">🎁 Daily Login Bonus</h2>
+      <div id="daily-sub" style="font-size:12px; font-weight:700; color:#475569;">Come back every day to grow your streak &amp; earn bigger cash rewards!</div>
+      <div id="daily-grid" class="daily-grid"></div>
+      <button id="btn-daily-claim" class="ad-btn daily" style="margin:0 auto; font-size:14px; padding:9px 22px;">
+        🎁 Claim Today's Reward!
+      </button>
+    </div>
+  </div>
+
+  <div id="skin-modal">
+    <div class="promo-card" style="border-color:#10b981; max-width:500px;">
+      <button id="btn-skin-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="color:#047857; margin-bottom:2px;">🎨 Skins &amp; Shop Decor</h2>
+      <div style="font-size:11px; font-weight:700; color:#475569;">Unlock 3D character costumes (Robot, Astronaut, King, Ninja, Wizard, Hover-Fleet) &amp; Shop Decor with Cash<span class="cg-ad-only"> or [AD]</span>!</div>
+      <div class="skin-tabs">
+        <button class="skin-tab active" data-cat="boss">👔 Boss</button>
+        <button class="skin-tab" data-cat="worker">👷 Crew</button>
+        <button class="skin-tab" data-cat="vehicle">🚚 Fleet</button>
+        <button class="skin-tab" data-cat="plane">✈️ Planes</button>
+        <button class="skin-tab" data-cat="decor">🛋️ Decor</button>
+      </div>
+      <div id="skin-list" style="max-height:52vh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <div id="ach-toast">🏆 Achievement Unlocked!</div>
+
+  <div id="ach-modal">
+    <div class="promo-card" style="border-color:#f59e0b; max-width:500px;">
+      <button id="btn-ach-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="color:#b45309; margin-bottom:2px;">🏆 Shipping Achievements</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+        <span id="ach-summary" style="font-size:12px; font-weight:800; color:#475569;">Unlocked: 0 / 10 • Shipped: 0</span>
+        <button id="btn-ach-claim-all" class="ach-claim-btn" style="display:none;">💰 Claim All</button>
+      </div>
+      <div id="ach-list" style="max-height:54vh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <div id="intl-modal">
+    <div class="promo-card" style="border-color:#f59e0b; text-align:center;">
+      <button id="btn-intl-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="color:#b45309;">✈️ International Cargo Hub</h2>
+      <p style="font-size:13px; color:#334155; font-weight:700; margin:6px 0 12px;">
+        Buy the adjacent plot right next door and launch a brand-new <b>International Cargo</b> branch from scratch!
+      </p>
+      <div style="background:#fffbeb; border:2px solid #fde68a; border-radius:14px; padding:10px 14px; text-align:left; font-size:12px; color:#78350f; font-weight:700; margin-bottom:14px;">
+        • 🏢 Your existing Domestic warehouse keeps running &amp; earning money!<br/>
+        • 💰 Premium Air-Freight upgrades (Customs Belt, Clerk, Crew &amp; Auto-Load)<br/>
+        • ✈️ International parcels pay <b>2.2× Air-Freight payouts</b> (+30% Customs bonus)!
+      </div>
+      <button id="btn-buy-intl" class="ad-btn" style="margin:0 auto; font-size:15px; padding:10px 22px;">
+        🏗️ Buy Adjacent Plot ($15,000)
+      </button>
+    </div>
+  </div>
+
+  <div id="promo-modal">
+    <div class="promo-card">
+      <button id="btn-promo-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="margin-bottom:4px;">📣 Business Marketing</h2>
+      <div id="promo-status" style="font-size:12px; font-weight:700; color:#334155; margin-bottom:6px;">
+        Promote your cargo shop with in-game cash! Fees are billed per campaign size &amp; attracted customers.
+      </div>
+      <div id="promo-list"></div>
+    </div>
+  </div>
+
+  <div id="wheel-modal">
+    <div class="wheel-card">
+      <button id="btn-wheel-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title">🎡 Lucky Cash Wheel</h2>
+      <div class="wheel-wrap">
+        <div class="wheel-pointer"></div>
+        <canvas id="wheel-canvas" width="270" height="270"></canvas>
+      </div>
+      <div id="wheel-result">Spin to win in-game cash!</div>
+      <div class="wheel-actions">
+        <button id="btn-spin-free" class="ad-btn" style="background:linear-gradient(180deg,#4ade80,#16a34a); border-color:#15803d; box-shadow:0 4px 0 #14532d;">🎰 SPIN FREE</button>
+        <button id="btn-spin-ad" class="ad-btn purple cg-ad-only">📺 SPIN [AD]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bill-banner">
+    <span id="bill-text">🧾 Operating Expenses Due: -$35</span>
+    <div id="bill-breakdown" class="bill-breakdown">🏠 Rent: $20 • 🚚 Fleet: $5 • 👷 Staff: $0 • ⚡ Utilities: $10</div>
+    <div class="bill-actions">
+      <button id="btn-pay-bill" class="pay-now">💵 Pay Now</button>
+      <button id="btn-ad-bill" class="cg-ad-only">📺 Waive All [AD]</button>
+    </div>
+  </div>
+
+  <div id="bankrupt-modal">
+    <div class="bankrupt-card">
+      <div style="font-size:46px; line-height:1;">💥</div>
+      <div id="bankrupt-meta" class="bankrupt-meta">RUN #1 • BEST: 00:00</div>
+      <h2 class="wheel-title" style="color:#b91c1c; margin:2px 0 4px; font-size:28px;">BANKRUPT!</h2>
+      <p id="bankrupt-reason" style="font-size:13px; font-weight:800; color:#475569; margin:0 0 10px;">
+        Your cargo company ran out of credit!
+      </p>
+      <div id="bankrupt-stats" class="bankrupt-stats"></div>
+      <div id="bankrupt-diagnosis" class="bankrupt-diagnosis"></div>
+      <div class="bankrupt-actions">
+        <button id="btn-restart-game" class="ad-btn" style="background:linear-gradient(180deg,#22c55e,#15803d); border-color:#14532d; box-shadow:0 5px 0 #052e16; font-size:14px; padding:9px 18px;">🔄 Try Again Smarter</button>
+        <button id="btn-bailout-ad" class="ad-btn purple cg-ad-only">🆘 Bailout +$60 [AD]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pause-modal">
+    <div class="promo-card" style="border-color:#2563eb; max-width:410px; text-align:center;">
+      <button id="btn-pause-close" class="wheel-close">✕</button>
+      <h2 class="wheel-title" style="margin-bottom:4px;">⏸️ Game Paused</h2>
+      <div class="pause-controls-box">
+        <span class="desktop-only">🎮 <b>Move:</b> WASD / Arrow Keys or Click &amp; Drag<br/>⌨️ <b>Shortcuts:</b> P / Esc (Pause) • M (Mute)</span>
+        <span class="mobile-only">🎮 <b>Move:</b> Touch &amp; Drag anywhere on screen to walk around your Cargo Hub!</span>
+      </div>
+      <div class="pause-row">
+        <span>🔊 Sound Effects</span>
+        <button id="btn-setting-sound">ON</button>
+      </div>
+      <div class="pause-row">
+        <span>✨ Graphics Quality</span>
+        <button id="btn-setting-gfx">High</button>
+      </div>
+      <div class="pause-actions">
+        <button id="btn-pause-resume" class="resume">▶️ Resume Game</button>
+        <button id="btn-setting-tutorial" class="secondary">🧭 Replay Tutorial</button>
+        <button id="btn-setting-newrun" class="secondary">🔄 New Run</button>
+        <button id="btn-setting-reset" class="danger" style="grid-column: span 2;">🗑️ Reset All Saved Data</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="debug-drawer">
+    <div class="dbg-header">
+      <span>🧪 Debug Inspector (Serialized)</span>
+      <button id="dbg-close" style="background:none;border:none;color:#94a3b8;font-weight:900;cursor:pointer;">✕</button>
+    </div>
+    <div id="dbg-fields" style="display:flex; flex-direction:column; gap:7px;"></div>
+    <div class="dbg-actions">
+      <button id="dbg-apply" class="primary">💾 Save &amp; Restart Mode</button>
+      <button id="dbg-cash">💵 +$10,000</button>
+      <button id="dbg-bill">🧾 Trigger Bill</button>
+      <button id="dbg-max">⚡ Unlock All</button>
+      <button id="dbg-reset">↺ Reset Defaults</button>
+    </div>
+    <pre id="dbg-json-preview"></pre>
+  </div>
+  <div id="mode-switch">
+    <button id="btn-sound-toggle" class="mode-btn" title="Mute / Unmute Sound (M)">🔊</button>
+    <button id="btn-pause-menu" class="mode-btn" title="Pause &amp; Settings (P / Esc)">⏸️ Pause</button>
+    <button id="btn-mode-toggle" class="mode-btn" style="display:none;">🧪 Debug: OFF</button>
+  </div>
+
+  <div id="tutorial-card">
+    <span id="tut-badge" class="tut-step-badge">1 / 5</span>
+    <div class="tut-body">
+      <div id="tut-title">📦 Accept Customer Cargo</div>
+      <div id="tut-desc">Walk behind the Reception Counter (WASD / Drag) to accept your first parcel.</div>
+      <div class="tut-prog"><div id="tut-prog-fill"></div></div>
+    </div>
+    <button id="btn-tut-skip">Skip</button>
+  </div>
+  <div id="joystick-zone"></div>
+  <div id="joystick-base"><div id="joystick-knob"></div></div>
+  <div id="controls-hint">WASD / Arrow Keys or Drag • Accept Cargo Behind Counter, then Load onto Couriers!</div>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>

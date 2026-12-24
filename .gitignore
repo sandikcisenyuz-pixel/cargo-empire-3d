@@ -1,0 +1,15 @@
+node_modules/
+www/
+.DS_Store
+*.log
+ios/App/Pods/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/build/
+ios/DerivedData/
+*.ipa
+*.xcarchive
+*.p8
+*.p12
+*.mobileprovision
+store-assets/

@@ -1,0 +1,26 @@
+{
+  "name": "cargo-empire-3d",
+  "version": "1.0.0",
+  "description": "Cargo Empire 3D - iOS Capacitor & Web Tycoon Game",
+  "private": true,
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "cap:sync": "npm run build:web && npx cap sync ios",
+    "cap:copy": "npm run build:web && npx cap copy ios",
+    "cap:open:ios": "npx cap open ios",
+    "ios:prepare": "npm run cap:sync"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.1.2",
+    "@capacitor/app": "^9.0.0",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/splash-screen": "^9.0.0",
+    "@capacitor/status-bar": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "esbuild": "^0.25.0"
+  }
+}
