@@ -41,6 +41,7 @@ workflows:
         XCODE_PROJECT: "ios/App/App.xcodeproj"
         XCODE_SCHEME: "App"
         BUNDLE_ID: "com.cargoempire.game"
+        APP_STORE_APPLE_ID: "6851697970"
       node: 22
       xcode: latest
     scripts:
@@ -52,9 +53,10 @@ workflows:
         script: npx cap sync ios
       - name: Increment iOS build number
         script: |
-          cd ios/App
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" || echo "0")
-          agvtool new-version -all $(($LATEST_BUILD_NUMBER + 1))
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo "0")
+          NEXT_BUILD=$((LATEST_BUILD_NUMBER + 1))
+          echo "Setting CURRENT_PROJECT_VERSION=$NEXT_BUILD"
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $NEXT_BUILD;/g" ios/App/App.xcodeproj/project.pbxproj
       - name: Apply Codemagic code signing profiles
         script: xcode-project use-profiles --project "$XCODE_PROJECT"
       - name: Build signed IPA
