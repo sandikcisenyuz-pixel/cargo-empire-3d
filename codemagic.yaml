@@ -4,7 +4,7 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      node: latest
+      node: 24
       xcode: latest
     scripts:
       - name: Install npm dependencies
@@ -42,7 +42,7 @@ workflows:
         XCODE_SCHEME: "App"
         BUNDLE_ID: "com.cargoempire.game"
         APP_STORE_APPLE_ID: "6851697970"
-      node: latest
+      node: 24
       xcode: latest
     scripts:
       - name: Install npm dependencies
@@ -70,5 +70,6 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        submit_to_testflight: true
+        # Internal Testing distributes automatically on upload; set to true only when submitting to External Beta Review
+        submit_to_testflight: false
         submit_to_app_store: false
