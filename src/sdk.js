@@ -11,6 +11,7 @@ const BASIC_LAUNCH_HIDE_ADS =
 
 const muteListeners = new Set();
 const adsAvailabilityListeners = new Set();
+const privacyOptionsListeners = new Set();
 
 let nativeBridge = null;
 
@@ -21,11 +22,13 @@ export const CrazySDK = {
   platformMuted: false,
   hasAdblock: false,
   adsAvailable: IS_CAPACITOR_NATIVE ? false : !BASIC_LAUNCH_HIDE_ADS,
+  privacyOptionsRequired: false,
   _loadingStarted: false,
   _loadingStopped: false,
   _gameplayActive: false,
   _lastHappytime: 0,
   _dataModuleAvailable: !IS_CAPACITOR_NATIVE,
+  hapticsEnabled: true,
   _adHooks: { onPause: null, onResume: null },
   _appHooks: { onBackground: null, onForeground: null },
 
@@ -42,12 +45,55 @@ export const CrazySDK = {
     }
   },
 
+  setHapticsEnabled(enabled) {
+    this.hapticsEnabled = Boolean(enabled);
+  },
+
+  hapticSelection() {
+    if (!this.hapticsEnabled) return;
+    if (IS_CAPACITOR_NATIVE) {
+      nativeBridge?.hapticSelection?.();
+      return;
+    }
+    try {
+      navigator?.vibrate?.(6);
+    } catch {}
+  },
+
   hapticImpact(style = 'light') {
-    nativeBridge?.hapticImpact?.(style);
+    if (!this.hapticsEnabled) return;
+    if (IS_CAPACITOR_NATIVE) {
+      nativeBridge?.hapticImpact?.(style);
+      return;
+    }
+    try {
+      const ms = style === 'heavy' ? 18 : style === 'medium' ? 12 : 8;
+      navigator?.vibrate?.(ms);
+    } catch {}
   },
 
   hapticNotify(type = 'success') {
-    nativeBridge?.hapticNotify?.(type);
+    if (!this.hapticsEnabled) return;
+    if (IS_CAPACITOR_NATIVE) {
+      nativeBridge?.hapticNotify?.(type);
+      return;
+    }
+    try {
+      if (type === 'error') navigator?.vibrate?.([14, 35, 18]);
+      else if (type === 'warning') navigator?.vibrate?.([10, 30, 10]);
+      else navigator?.vibrate?.([8, 25, 12]);
+    } catch {}
+  },
+
+  hapticVibrate(duration = 18) {
+    if (!this.hapticsEnabled) return;
+    if (IS_CAPACITOR_NATIVE) {
+      nativeBridge?.hapticVibrate?.(duration);
+      return;
+    }
+    try {
+      navigator?.vibrate?.(Math.max(6, Math.min(60, Math.round(Number(duration) || 18))));
+    } catch {}
   },
 
   syncAdAudioMuted(muted) {
@@ -64,6 +110,33 @@ export const CrazySDK = {
     adsAvailabilityListeners.add(fn);
     fn(this.adsAvailable);
     return () => adsAvailabilityListeners.delete(fn);
+  },
+
+  onPrivacyOptionsChange(fn) {
+    privacyOptionsListeners.add(fn);
+    fn(this.privacyOptionsRequired);
+    return () => privacyOptionsListeners.delete(fn);
+  },
+
+  _setPrivacyOptionsRequired(req) {
+    const next = Boolean(req);
+    if (this.privacyOptionsRequired === next) return;
+    this.privacyOptionsRequired = next;
+    privacyOptionsListeners.forEach((fn) => {
+      try { fn(next); } catch {}
+    });
+  },
+
+  async showPrivacyOptions() {
+    if (!IS_CAPACITOR_NATIVE || !nativeBridge?.showAdPrivacyOptions) return false;
+    return await nativeBridge.showAdPrivacyOptions();
+  },
+
+  async waitForAdsReady(timeoutMs = 2400) {
+    if (!IS_CAPACITOR_NATIVE || !nativeBridge?.waitForAdMobInit) {
+      return this.adsAvailable;
+    }
+    return await nativeBridge.waitForAdMobInit(timeoutMs);
   },
 
   _setPlatformMuted(muted) {
@@ -95,12 +168,14 @@ export const CrazySDK = {
         const res = await Promise.race([
           nativeBridge.initNativeBridge({
             onAdMobReady: (ready) => this._setAdsAvailable(Boolean(ready)),
+            onPrivacyOptionsChange: (req) => this._setPrivacyOptionsRequired(Boolean(req)),
           }),
-          new Promise((resolve) => setTimeout(() => resolve({ adMobReady: false }), 2500)),
+          new Promise((resolve) => setTimeout(() => resolve({ adMobReady: false, privacyOptionsRequired: false }), 2500)),
         ]);
         this.initialized = true;
         this.environment = 'capacitor';
         if (res?.adMobReady) this._setAdsAvailable(true);
+        if (res?.privacyOptionsRequired) this._setPrivacyOptionsRequired(true);
       } catch (err) {
         console.warn('[SDK] Capacitor bridge init failed:', err);
         this.initialized = true;
@@ -195,7 +270,7 @@ export const CrazySDK = {
     if (now - this._lastHappytime < 20000) return;
     this._lastHappytime = now;
     if (IS_CAPACITOR_NATIVE) {
-      nativeBridge?.hapticNotify?.('success');
+      if (this.hapticsEnabled) nativeBridge?.hapticNotify?.('success');
       return;
     }
     if (this.initialized && this.environment !== 'disabled') {
@@ -203,7 +278,7 @@ export const CrazySDK = {
     }
   },
 
-  _requestAd(type, { onReward, onError, onComplete } = {}) {
+  _requestAd(type, { placement = 'restart', onLoadingStart, onLoadingEnd, onReward, onError, onComplete } = {}) {
     if (!this.adsAvailable) {
       onError?.('adsDisabled', null);
       onComplete?.();
@@ -219,6 +294,7 @@ export const CrazySDK = {
       }
       if (type === 'midgame') {
         nativeBridge.showNativeInterstitialAd({
+          placement,
           onPause: () => {
             this._adHooks.onPause?.();
             this.gameplayStop();
@@ -230,6 +306,8 @@ export const CrazySDK = {
         });
       } else {
         nativeBridge.showNativeRewardedAd({
+          onLoadingStart,
+          onLoadingEnd,
           onPause: () => {
             this._adHooks.onPause?.();
             this.gameplayStop();
@@ -311,12 +389,12 @@ export const CrazySDK = {
     }
   },
 
-  requestRewardedAd(onReward, onError) {
-    this._requestAd('rewarded', { onReward, onError });
+  requestRewardedAd(onReward, onError, opts = {}) {
+    this._requestAd('rewarded', { ...opts, onReward, onError });
   },
 
-  requestMidgameAd(onComplete) {
-    this._requestAd('midgame', { onComplete });
+  requestMidgameAd(onComplete, opts = {}) {
+    this._requestAd('midgame', { ...opts, onComplete });
   },
 
   // Unified storage: uses localStorage on iOS/Capacitor & web, plus CrazyGames Cloud Save when on CrazyGames.
