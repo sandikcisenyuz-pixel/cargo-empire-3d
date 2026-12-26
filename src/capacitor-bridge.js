@@ -73,6 +73,8 @@ const state = {
   rewardedLoading: false,
   rewardedRetryAttempt: 0,
   rewardedRetryTimer: null,
+  lastRewardedError: null,
+  lastInitError: null,
   interstitialReady: false,
   interstitialLoading: false,
   interstitialLoadedAt: 0,
@@ -191,8 +193,10 @@ async function preloadRewarded() {
     });
     state.rewardedReady = true;
     state.rewardedRetryAttempt = 0;
+    state.lastRewardedError = null;
   } catch (err) {
     console.warn('[AdMob] Rewarded preload failed:', err);
+    state.lastRewardedError = err;
     state.rewardedReady = false;
     scheduleRewardedRetry();
   } finally {
@@ -322,6 +326,7 @@ async function initAdMobAsync(initialDelayMs = 900) {
     notifyInitSettled();
   } catch (err) {
     console.warn('[AdMob] Init failed (will retry when online/foreground):', err);
+    state.lastInitError = err;
     state.adMobReady = false;
     state.onAdMobReady?.(false);
     notifyInitSettled();
@@ -479,7 +484,7 @@ export async function showNativeRewardedAd({
       onLoadingEnd?.();
     }
     if (!state.adMobReady) {
-      onError?.('adsDisabled', null);
+      onError?.('adsDisabled', state.lastInitError || { message: 'adMobReady=false, canRequestAds=' + state.canRequestAds });
       onComplete?.();
       return;
     }
@@ -498,7 +503,7 @@ export async function showNativeRewardedAd({
     }
   }
   if (!state.rewardedReady) {
-    onError?.('unfilled', null);
+    onError?.('unfilled', state.lastRewardedError || { message: 'preloadRewarded timed out or returned no error' });
     onComplete?.();
     return;
   }

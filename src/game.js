@@ -11,6 +11,45 @@ if (IS_NATIVE_CAPACITOR || (IS_LOCAL_HOST && new URLSearchParams(location.search
   document.body.classList.add('ios-native');
 }
 
+// Disable iOS double-tap zoom, pinch zoom, text selection, and magnifier loupe globally
+(() => {
+  const prevent = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', prevent, { passive: false });
+  document.addEventListener('gesturechange', prevent, { passive: false });
+  document.addEventListener('gestureend', prevent, { passive: false });
+  document.addEventListener('dblclick', prevent, { passive: false });
+  document.addEventListener('contextmenu', prevent);
+  document.addEventListener('selectstart', (e) => {
+    const tag = e.target?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      e.preventDefault();
+    }
+  });
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    },
+    { passive: false }
+  );
+  let lastTapAt = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = Date.now();
+      if (now - lastTapAt <= 320 && e.touches.length === 0) {
+        const tag = e.target?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.target?.closest?.('button, a, [role="button"]')) {
+          e.preventDefault();
+        }
+        window.getSelection?.()?.removeAllRanges?.();
+      }
+      lastTapAt = now;
+    },
+    { passive: false }
+  );
+})();
+
 // Signal CrazyGames SDK that loading has started
 CrazySDK.loadingStart();
 
@@ -78,7 +117,9 @@ const I18N_TR_EXACT = {
   // Top HUD & Navigation
   '📣 Ads': '📣 Reklam',
   '☰ Hub': '☰ Menü',
-  '⏸️ Pause': '⏸️ Duraklat',
+  'Pause': 'Duraklat',
+  'Sound': 'Ses',
+  'Muted': 'Sessiz',
   '🏢 Domestic': '🏢 Ana Şube',
   '✈️ Intl. Cargo': '✈️ Hava Kargo',
   '✈️ Intl. Cargo [UNLOCK!]': '✈️ Hava Kargo [AÇ!]',
@@ -99,6 +140,7 @@ const I18N_TR_EXACT = {
   '💎 VIP CORPORATE CLIENT INSIDE! Serve at Counter for 3× Cash + 5⭐!': '💎 VIP KURUMSAL MÜŞTERİ İÇERİDE! 3× Nakit + 5⭐ için kasada hizmet et!',
   '💎 VIP Corporate Client entering Domestic Hub! (3× Cash + 5⭐ Brand)': '💎 VIP Kurumsal Müşteri Ana Şubeye giriyor! (3× Nakit + 5⭐ Marka)',
   '🔧 Scanner Auto-Reset — Conveyor Speed Restored!': '🔧 Tarayıcı Otomatik Sıfırlandı — Konveyör Hızı Düzeldi!',
+  '🔧 Roadside Assist — Vehicle Back Online!': '🔧 Yol Yardımı — Araç Tekrar Çalışıyor!',
   '⏱️ Flash Order expired — another rush will arrive soon!': '⏱️ Hızlı Sipariş süresi doldu — yenisi yakında gelecek!',
   '🧊 Cold Chain & Fragile VIP Customer arriving! Deliver fast for 2.5× cash!': '🧊 Soğuk Zincir & Kırılgan VIP Müşteri geliyor! 2.5× nakit için hızlı teslim et!',
   '🍷 Fragile Art Cargo Customer arriving! Deliver fast for 2.15× cash!': '🍷 Kırılgan Sanat Eseri Müşterisi geliyor! 2.15× nakit için hızlı teslim et!',
@@ -307,6 +349,14 @@ const I18N_TR_EXACT = {
   'DOMESTIC HUB': 'ANA ŞUBE',
   'INTL. AIR BASE': 'HAVA KARGO ÜSSÜ',
   'SEA PORT': 'DENİZ LİMANI',
+  '🔒 Locked': '🔒 Kilitli',
+  '🔒 Unlock Intl. Air Base first!': '🔒 Önce Uluslararası Hava Üssünü aç!',
+  '🔒 Unlock Sea Port first!': '🔒 Önce Deniz Limanını aç!',
+  '🔒 Unlock hub to dispatch': '🔒 Başlatmak için dükkanı aç',
+  '✈️ AIR CARGO HUB! • STEP TO VIEW': '✈️ HAVA KARGO ÜSSÜ! • KEŞFETMEK İÇİN BAS',
+  '✈️ UNLOCK AIR CARGO NOW!': '✈️ HAVA KARGOYU ŞİMDİ AÇ!',
+  '🚢 SEA PORT HUB! • STEP TO VIEW': '🚢 DENİZ LİMANI! • KEŞFETMEK İÇİN BAS',
+  '🚢 UNLOCK SEA PORT NOW!': '🚢 DENİZ LİMANINI ŞİMDİ AÇ!',
   '🚚 City Express Charter': '🚚 Şehir Ekspres Seferi',
   '✈️ Transcontinental Air Charter': '✈️ Kıtalararası Hava Seferi',
   '🚢 Deep-Ocean Mega Voyage': '🚢 Okyanus Mega Seferi',
@@ -995,6 +1045,9 @@ const I18N_TR_PATTERNS = [
   [/^🔧 REPAIRING SCANNER\.\.\. (\d+)% \((\+\$[\d,]+)\)$/, '🔧 TARAYICI ONARILIYOR... %$1 ($2)'],
   [/^🔧 FIXED! (\+\$[\d,]+)$/, '🔧 ONARILDI! $1'],
   [/^🔧 Scanner Repaired! Belt 100% \+ (\$[\d,]+) Maintenance Bonus!$/, '🔧 Tarayıcı Onarıldı! Bant %100 + $1 Bakım Bonusu!'],
+  [/^🔧 VEHICLE BREAKDOWN! Stand by Truck to Repair \((\+\$[\d,]+)\)(?: • (\d+)s)?$/, (_, r, s) => `🔧 ARAÇ ARIZALANDI! Onarmak için aracın yanında dur (${r})${s ? ` • ${s}sn` : ''}`],
+  [/^🔧 REPAIRING VEHICLE\.\.\. (\d+)% \((\+\$[\d,]+)\)$/, '🔧 ARAÇ ONARILIYOR... %$1 ($2)'],
+  [/^🔧 Vehicle Repaired! Fleet 100% \+ (\$[\d,]+) Maintenance Bonus!$/, '🔧 Araç Onarıldı! Filo %100 + $1 Bakım Bonusu!'],
   [/^⚡ FLASH ORDER: (\d+) \/ (\d+) Parcels • (\d+)s(?: left)? \((\+\$[\d,]+)\)$/, '⚡ HIZLI SİPARİŞ: $1 / $2 Kargo • $3sn ($4)'],
   [/^⚡ FLASH COMPLETE! (\+\$[\d,]+) \+4⭐$/, '⚡ HIZLI SİPARİŞ TAMAM! $1 +4⭐'],
   [/^⚡ Flash Order Completed! (\+\$[\d,]+) & \+4⭐ Brand!$/, '⚡ Hızlı Sipariş Tamamlandı! $1 & +4⭐ Marka!'],
@@ -1988,6 +2041,16 @@ let _miniEventLastType = '';
 let _knownCompletedSets = new Set();
 let _scannerFixSprite = null;
 let _scannerSparkTimer = 0;
+let _vehicleFixSprite = null;
+let _vehicleSparkTimer = 0;
+// Lightweight continuous background tracker for player idle ratio & delegation-aware chore pacing
+const _playerIdleTracker = {
+  idleRatio: 0,           // 0..1 smoothed EMA of how much the player has been idle
+  continuousIdleSec: 0,   // consecutive seconds spent idle
+  activeGraceSec: 0,      // brief grace window after movement/carry/repair so pauses don't count as idle
+  lastActionElapsed: 0,
+  lastEventWasChore: false,
+};
 let _activeSprintContract = null;
 let _sprintCooldown = 0;
 let tutStepIdx = 0;
@@ -8137,6 +8200,7 @@ function updateCouriers(dt) {
   couriers.forEach((c) => {
     const tier = VEHICLE_TIERS[Math.max(0, Math.min(VEHICLE_TIERS.length - 1, c.tier))];
     if (c.state === 'waiting') {
+      if (c.brokenDown) return; // Engine stalled — waits for player repair or roadside auto-assist
       if (c.boxes.length >= tier.cap) {
         departCourier(c);
       } else if (c.boxes.length > 0) {
@@ -8154,7 +8218,8 @@ function updateCouriers(dt) {
     } else if (Math.abs(c.mesh.position.z - LANE_IN_Z) < 0.7 && Math.abs(target.z - LANE_IN_Z) < 0.7) {
       laneMult = getLaneThrottle(c, couriers, 1);  // Eastbound inbound lane!
     }
-    if (laneMult > 0 && moveTowards(c.mesh, target.x, target.z, tier.speed * state.speedMultiplier * laneMult, dt)) {
+    const breakdownSpeedMult = c.brokenDown ? 0.42 : 1.0;
+    if (laneMult > 0 && moveTowards(c.mesh, target.x, target.z, tier.speed * state.speedMultiplier * laneMult * breakdownSpeedMult, dt)) {
       c.path.shift();
     }
     if (c.path.length > 0) return;
@@ -11020,7 +11085,7 @@ function showRewardedAd(onReward) {
       syncGameplayState();
       if (typeof updateHUD === 'function') updateHUD();
     },
-    (reason) => {
+    (reason, rawErr) => {
       if (loadingToastActive && sysToastEl) {
         sysToastEl.style.display = 'none';
         loadingToastActive = false;
@@ -11030,6 +11095,25 @@ function showRewardedAd(onReward) {
       syncGameplayState();
       if (typeof updateHUD === 'function') updateHUD();
       if (reason === 'busy') return;
+      if (reason !== 'dismissed') {
+        let errDetail = '';
+        try {
+          if (rawErr instanceof Error) {
+            errDetail = `${rawErr.name}: ${rawErr.message}`;
+          } else if (rawErr && typeof rawErr === 'object') {
+            errDetail = JSON.stringify(rawErr);
+          } else if (rawErr != null) {
+            errDetail = String(rawErr);
+          } else {
+            errDetail = 'null';
+          }
+        } catch {
+          errDetail = String(rawErr);
+        }
+        try {
+          alert(`AdMob Debug Error\nreason: ${reason}\nenv: ${CrazySDK.environment}\nadsAvailable: ${CrazySDK.adsAvailable}\nerr: ${errDetail}`);
+        } catch {}
+      }
       if (reason === 'adblock') {
         showSysToast('📺 Ad blocker detected — disable AdBlock to claim ad rewards!');
       } else if (reason === 'dismissed') {
@@ -12202,6 +12286,8 @@ function animate() {
   updateHelper(dt);
   updateCustomers(dt);
   updateBrandValue(dt);
+  if (typeof updatePlayerIdleTracker === 'function') updatePlayerIdleTracker(dt, rawDt);
+  if (typeof updateNextHubFloorBeacon === 'function') updateNextHubFloorBeacon(dt, rawDt);
   if (typeof updateMiniEvents === 'function') updateMiniEvents(dt, rawDt);
   if (typeof updateSprintContract === 'function') updateSprintContract(dt, rawDt);
   if (state.intlUnlocked) updateInternationalShop(dt);
@@ -25439,7 +25525,7 @@ let resetConfirmTimer = null;
 function updateSettingsUI() {
   const effectiveMuted = userSettings.muted || CrazySDK.platformMuted;
   if (btnSoundToggle) {
-    btnSoundToggle.textContent = effectiveMuted ? '🔇' : '🔊';
+    btnSoundToggle.textContent = trUI(effectiveMuted ? 'Muted' : 'Sound');
     btnSoundToggle.title = CrazySDK.platformMuted
       ? (IS_NATIVE_CAPACITOR ? 'Muted by System' : 'Muted by CrazyGames')
       : effectiveMuted
@@ -25768,7 +25854,7 @@ if (!IS_LOCAL_HOST) {
 
   if (IS_DEBUG_MODE) {
     if (btnModeToggle) {
-      btnModeToggle.textContent = `🧪 Debug: ON (${state.timeScale}x)`;
+      btnModeToggle.textContent = `Debug: ON (${state.timeScale}x)`;
       btnModeToggle.classList.add('debug-active');
     }
     window.__game = {
@@ -26993,9 +27079,21 @@ if (btnOfflineClose) btnOfflineClose.addEventListener('click', () => {
 });
 
 // --- 2) REAL-TIME VIP CARGO CONTRACTS (ALL 3 HUBS) ---
+function isVipContractHubUnlocked(def) {
+  if (!def || !def.requiresHub) return true;
+  if (def.requiresHub === 'intl') return !!state.intlUnlocked;
+  if (def.requiresHub === 'sea') return !!state.seaUnlocked;
+  return true;
+}
+
 function dispatchVipContract(contractId) {
   const def = VIP_CONTRACT_DEFS.find((d) => d.id === contractId);
   if (!def || retentionState.contracts[contractId]) return;
+  if (!isVipContractHubUnlocked(def)) {
+    const lockMsg = def.requiresHub === 'intl' ? '🔒 Unlock Intl. Air Base first!' : '🔒 Unlock Sea Port first!';
+    showSysToast(lockMsg, 2600);
+    return;
+  }
   const now = Date.now();
   const rewardCash = calcContractCashReward(def);
   retentionState.contracts[contractId] = {
@@ -27063,10 +27161,7 @@ function renderContractsModal() {
         ? Math.min(99, Math.max(2, Math.round(((c.durationMs - remMs) / c.durationMs) * 100)))
         : 0;
     const liveReward = Math.max(c?.rewardCash || 0, calcContractCashReward(def));
-    const hubUnlocked =
-      !def.requiresHub ||
-      (def.requiresHub === 'intl' && state.intlUnlocked) ||
-      (def.requiresHub === 'sea' && state.seaUnlocked);
+    const hubUnlocked = isVipContractHubUnlocked(def);
 
     const card = document.createElement('div');
     card.className = `contract-card${isReady ? ' ready' : isActive ? ' active' : ''}`;
@@ -27074,7 +27169,7 @@ function renderContractsModal() {
     const bonusTag = def.hubBonusMult
       ? hubUnlocked
         ? `<span style="background:#2EE573; color:#111111; border:1.5px solid #111111; border-radius:3px; padding:1px 5px; font-weight:900;">✨ ${def.hubBonusMult}× Hub Bonus ACTIVE!</span>`
-        : `<span style="background:#FFF7AD; color:#111111; border:1.5px solid #111111; border-radius:3px; padding:1px 5px; font-weight:900;">🔒 Unlock hub for ${def.hubBonusMult}× payout</span>`
+        : `<span style="background:#FFF7AD; color:#111111; border:1.5px solid #111111; border-radius:3px; padding:1px 5px; font-weight:900;">🔒 Unlock hub to dispatch</span>`
       : `<span style="background:#5CE1E6; color:#111111; border:1.5px solid #111111; border-radius:3px; padding:1px 5px; font-weight:900;">⚡ +45s 2× Speed Bonus!</span>`;
 
     card.dataset.contractId = def.id;
@@ -27116,6 +27211,12 @@ function renderContractsModal() {
       runBtn.textContent = '🚢 In Transit...';
       runBtn.disabled = true;
       btns.appendChild(runBtn);
+    } else if (!hubUnlocked) {
+      const lockBtn = document.createElement('button');
+      lockBtn.className = 'contract-btn';
+      lockBtn.textContent = '🔒 Locked';
+      lockBtn.disabled = true;
+      btns.appendChild(lockBtn);
     } else {
       const goBtn = document.createElement('button');
       goBtn.className = 'contract-btn';
@@ -27833,7 +27934,65 @@ function renderSkinSetBonuses() {
   });
 }
 
-// --- 2) DYNAMIC MINI-EVENTS ---
+// --- 2) DYNAMIC MINI-EVENTS & ADAPTIVE IDLE-RATIO CHORE DIRECTOR ---
+function getDelegationAutomationRatio() {
+  // Measures how much operational work the player has delegated to staff & automation (0.0 -> 1.0)
+  let score = 0;
+  if (state.clerkUnlocked) score += 0.32;
+  if (state.helperUnlocked) score += 0.34;
+  if (state.conveyorUnlocked) score += 0.24;
+  if (state.forkliftUnlocked) score += 0.15;
+  if (state.intlHelperCount > 0 || state.seaHelperCount > 0) score += 0.15;
+  return Math.min(1, score);
+}
+
+function getPlayerIdleRatio() {
+  return _playerIdleTracker.idleRatio;
+}
+
+function updatePlayerIdleTracker(dt, rawDt) {
+  if (state.bankrupt || state.paused || state.adActive || state.trailerPaused) return;
+  const t = _playerIdleTracker;
+
+  // Player is considered actively engaged when moving, carrying parcels, or actively repairing a chore
+  const isRepairing =
+    _activeMiniEvent &&
+    (_activeMiniEvent.type === 'scanner_fix' || _activeMiniEvent.type === 'vehicle_breakdown') &&
+    _activeMiniEvent.fixProgress > 0;
+  const isActivelyWorking = playerIsMoving || (state.carry && state.carry.length > 0) || isRepairing;
+
+  if (isActivelyWorking) {
+    t.activeGraceSec = 2.5; // Short grace buffer so brief pauses between tasks don't count as idle
+    t.continuousIdleSec = 0;
+    t.lastActionElapsed = elapsed;
+  } else if (t.activeGraceSec > 0) {
+    t.activeGraceSec = Math.max(0, t.activeGraceSec - rawDt);
+  } else {
+    t.continuousIdleSec += rawDt;
+  }
+
+  // Ultra-lightweight O(1) exponential moving average (~32s window)
+  const sampleIdle = t.activeGraceSec > 0 ? 0 : 1;
+  const alpha = 1 - Math.exp(-rawDt / 32);
+  t.idleRatio += (sampleIdle - t.idleRatio) * alpha;
+}
+
+function calcNextMiniEventCooldown(wasChore) {
+  const idle = _playerIdleTracker.idleRatio;
+  const auto = getDelegationAutomationRatio();
+  // Effective idleness only ramps up once the player has delegated work to staff/automation
+  const effectiveIdle = idle * (0.25 + 0.75 * auto);
+
+  // Fine-tuned pacing:
+  // - Active player (effectiveIdle ~0.0-0.3): 50-64s relaxed cadence
+  // - Moderately idle (effectiveIdle ~0.4-0.6): 36-48s gentle engagement
+  // - Heavily idle & delegated (effectiveIdle ~0.7-1.0): 24-33s floor (never spammy!)
+  const minCd = 50 - effectiveIdle * 26; // 50s -> 24s floor
+  const jitter = 14 - effectiveIdle * 5; // 14s -> 9s
+  const antiFatiguePad = wasChore ? 8 : 0; // Extra breathing room right after a breakdown chore
+  return Math.max(24, minCd + Math.random() * jitter + antiFatiguePad);
+}
+
 function ensureScannerFixSprite() {
   if (_scannerFixSprite) return _scannerFixSprite;
   _scannerFixSprite = createLabelSprite('🔧 STAND TO FIX!', '#ef4444');
@@ -27842,6 +28001,15 @@ function ensureScannerFixSprite() {
   _scannerFixSprite.visible = false;
   scene.add(_scannerFixSprite);
   return _scannerFixSprite;
+}
+
+function ensureVehicleFixSprite() {
+  if (_vehicleFixSprite) return _vehicleFixSprite;
+  _vehicleFixSprite = createLabelSprite('🔧 STAND TO FIX!', '#f97316');
+  _vehicleFixSprite.scale.set(2.5, 0.65, 1);
+  _vehicleFixSprite.visible = false;
+  scene.add(_vehicleFixSprite);
+  return _vehicleFixSprite;
 }
 
 function hideMiniEventBanner() {
@@ -27875,6 +28043,10 @@ function updateMiniEventBanner(cls, text, pct = null) {
 
 function clearActiveMiniEventVisuals() {
   if (_scannerFixSprite) _scannerFixSprite.visible = false;
+  if (_vehicleFixSprite) _vehicleFixSprite.visible = false;
+  if (_activeMiniEvent && _activeMiniEvent.type === 'vehicle_breakdown' && _activeMiniEvent.courier) {
+    _activeMiniEvent.courier.brokenDown = false;
+  }
   if (state.conveyorUnlocked && typeof applyConveyorLevelStats === 'function') {
     applyConveyorLevelStats();
   }
@@ -27882,9 +28054,13 @@ function clearActiveMiniEventVisuals() {
 }
 
 function completeMiniEvent(toastMsg) {
+  const wasChore =
+    !!_activeMiniEvent &&
+    (_activeMiniEvent.type === 'scanner_fix' || _activeMiniEvent.type === 'vehicle_breakdown');
   clearActiveMiniEventVisuals();
   _activeMiniEvent = null;
-  _miniEventCooldown = 52 + Math.random() * 14;
+  _playerIdleTracker.lastEventWasChore = wasChore;
+  _miniEventCooldown = calcNextMiniEventCooldown(wasChore);
   if (toastMsg) showSysToast(toastMsg, 3600);
 }
 
@@ -27952,12 +28128,25 @@ function triggerMiniEvent(forcedType = null) {
   const inDomestic = state.activeShop === 'domestic';
   const pool = inDomestic || forcedType ? ['vip_customer', 'flash_order'] : ['flash_order'];
   if ((inDomestic || forcedType) && state.conveyorUnlocked) pool.push('scanner_fix');
+  if ((inDomestic || forcedType) && couriers.length > 0) pool.push('vehicle_breakdown');
 
   let chosen = forcedType && pool.includes(forcedType) ? forcedType : null;
   if (!chosen) {
-    // Cycle cleanly so debug clicks & gameplay show variety without immediate repeats
-    const idx = pool.indexOf(_miniEventLastType);
-    chosen = pool[(idx + 1) % pool.length];
+    const idle = _playerIdleTracker.idleRatio;
+    const auto = getDelegationAutomationRatio();
+    const chores = pool.filter((t) => t === 'scanner_fix' || t === 'vehicle_breakdown');
+    // When player has delegated tasks and idle ratio is elevated, gently favor hands-on chores
+    // (capped at 72% so fun events like VIP & Flash Order still mix in for variety)
+    const choreChance = auto >= 0.25 && idle >= 0.35 ? Math.min(0.72, 0.25 + (idle - 0.35) * 0.75) : 0;
+    if (chores.length > 0 && Math.random() < choreChance) {
+      const altChores = chores.filter((t) => t !== _miniEventLastType);
+      const pickFrom = altChores.length > 0 ? altChores : chores;
+      chosen = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+    } else {
+      // Cycle cleanly so debug clicks & gameplay show variety without immediate repeats
+      const idx = pool.indexOf(_miniEventLastType);
+      chosen = pool[(idx + 1) % pool.length];
+    }
   }
   _miniEventLastType = chosen;
 
@@ -27975,6 +28164,28 @@ function triggerMiniEvent(forcedType = null) {
     updateMiniEventBanner('fix', `🔧 SCANNER JAMMED (-45% Belt)! Stand by Arch to Fix (+$${reward})`, 0);
     spawnBurst(-0.35, 1.65, BELT.z, '#ef4444', 18);
     playTone(260, 0.18, 'sawtooth', 0.09);
+    if (state.activeShop === 'domestic') triggerHaptic('warn');
+  } else if (chosen === 'vehicle_breakdown') {
+    const targetCourier = couriers.find((c) => c.state === 'waiting') || couriers[0];
+    if (!targetCourier) return;
+    targetCourier.brokenDown = true;
+    const reward = Math.max(50, Math.round(calcBillAmount() * 0.48 * getGlobalRevenueMult()));
+    _activeMiniEvent = {
+      type: 'vehicle_breakdown',
+      courier: targetCourier,
+      timer: 35,
+      maxTimer: 35,
+      fixProgress: 0,
+      fixNeeded: 0.9,
+      reward,
+    };
+    _vehicleSparkTimer = 0;
+    const spr = ensureVehicleFixSprite();
+    spr.position.set(targetCourier.mesh.position.x, 2.55, targetCourier.mesh.position.z);
+    spr.visible = true;
+    updateMiniEventBanner('fix', `🔧 VEHICLE BREAKDOWN! Stand by Truck to Repair (+$${reward})`, 0);
+    spawnBurst(targetCourier.mesh.position.x, 1.5, targetCourier.mesh.position.z, '#f97316', 18);
+    playTone(210, 0.2, 'sawtooth', 0.09);
     if (state.activeShop === 'domestic') triggerHaptic('warn');
   } else {
     const target = state.northExpanded || state.intlUnlocked ? 6 : state.conveyorUnlocked ? 4 : 3;
@@ -28013,7 +28224,12 @@ function updateMiniEvents(dt, rawDt) {
   if (!_activeMiniEvent) {
     // Only trigger natural mini-events on normal (non-Rush) days after early onboarding
     if (state.rushDay || (!tutDone && state.shippedCount < 2)) return;
-    _miniEventCooldown -= dt;
+    // Dynamic idle-ratio pacing: if player delegated work and sits idle, gently accelerate cooldown (never below 24s floor)
+    const idleAccel =
+      getDelegationAutomationRatio() >= 0.25 && _playerIdleTracker.idleRatio >= 0.55
+        ? 1 + (_playerIdleTracker.idleRatio - 0.55) * 0.9
+        : 1;
+    _miniEventCooldown -= dt * idleAccel;
     if (_miniEventCooldown <= 0) {
       triggerMiniEvent();
     }
@@ -28075,6 +28291,48 @@ function updateMiniEvents(dt, rawDt) {
         (ev.timer / ev.maxTimer) * 100
       );
     }
+  } else if (ev.type === 'vehicle_breakdown') {
+    const c = ev.courier;
+    if (!c || !couriers.includes(c) || ev.timer <= 0) {
+      completeMiniEvent('🔧 Roadside Assist — Vehicle Back Online!');
+      return;
+    }
+    const vx = c.mesh.position.x;
+    const vz = c.mesh.position.z;
+    const spr = ensureVehicleFixSprite();
+    spr.visible = true;
+    spr.position.set(vx, 2.55 + Math.sin(elapsed * 6) * 0.1, vz);
+    _vehicleSparkTimer -= rawDt;
+    if (_vehicleSparkTimer <= 0) {
+      _vehicleSparkTimer = 0.5;
+      spawnBurst(vx, 1.45, vz, Math.random() < 0.5 ? '#f97316' : '#94a3b8', 5);
+    }
+
+    const dist = Math.hypot(player.position.x - vx, player.position.z - vz);
+    if (dist <= 3.25 && state.activeShop === 'domestic') {
+      ev.fixProgress += rawDt;
+      const pct = Math.min(100, (ev.fixProgress / ev.fixNeeded) * 100);
+      updateMiniEventBanner('fix', `🔧 REPAIRING VEHICLE... ${Math.round(pct)}% (+$${ev.reward})`, pct);
+      if (ev.fixProgress < ev.fixNeeded) triggerHaptic('charge');
+      if (ev.fixProgress >= ev.fixNeeded) {
+        const reward = ev.reward;
+        state.cash += reward;
+        recordOperatingRevenue(reward);
+        if (state.cash > state.peakCash) state.peakCash = state.cash;
+        spawnFloatingText(new THREE.Vector3(vx, 2.6, vz), `🔧 FIXED! +$${reward}`, '#4ade80');
+        spawnBurst(vx, 1.6, vz, '#4ade80', 26);
+        playFanfare();
+        completeMiniEvent(`🔧 Vehicle Repaired! Fleet 100% + $${reward} Maintenance Bonus!`);
+        updateHUD();
+      }
+    } else {
+      ev.fixProgress = Math.max(0, ev.fixProgress - rawDt * 0.6);
+      updateMiniEventBanner(
+        'fix',
+        `🔧 VEHICLE BREAKDOWN! Stand by Truck to Repair (+$${ev.reward}) • ${Math.ceil(ev.timer)}s`,
+        (ev.timer / ev.maxTimer) * 100
+      );
+    }
   } else if (ev.type === 'flash_order') {
     if (ev.timer <= 0) {
       completeMiniEvent('⏱️ Flash Order expired — another rush will arrive soon!');
@@ -28086,6 +28344,229 @@ function updateMiniEvents(dt, rawDt) {
       `⚡ FLASH ORDER: ${ev.shipped} / ${ev.target} Parcels • ${Math.ceil(ev.timer)}s (+$${ev.reward})`,
       pct
     );
+  }
+}
+
+// --- 2B) EYE-CATCHING GROUND AIRPLANE / SHIP HUB EXPANSION BEACON (RIGHT SIDE OF MAP) ---
+let _nextHubBeacon = null;
+
+function ensureNextHubFloorBeacon() {
+  if (_nextHubBeacon) return _nextHubBeacon;
+
+  const group = new THREE.Group();
+  const bx = 18.8;
+  const bz = 0.0;
+  group.position.set(bx, 0.03, bz);
+
+  // Outer glowing pad disc (distinct electric sky-blue / gold runway aesthetic)
+  const baseMat = new THREE.MeshBasicMaterial({
+    color: '#0ea5e9',
+    transparent: true,
+    opacity: 0.32,
+    side: THREE.DoubleSide,
+  });
+  const baseDisc = new THREE.Mesh(new THREE.CircleGeometry(1.75, 36), baseMat);
+  baseDisc.rotation.x = -Math.PI / 2;
+  group.add(baseDisc);
+
+  // Crisp outer border ring
+  const borderMat = new THREE.MeshBasicMaterial({
+    color: '#facc15',
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+  });
+  const borderRing = new THREE.Mesh(new THREE.RingGeometry(1.62, 1.82, 36), borderMat);
+  borderRing.rotation.x = -Math.PI / 2;
+  borderRing.position.y = 0.01;
+  group.add(borderRing);
+
+  // Expanding pulse ripple ring
+  const pulseMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+  });
+  const pulseRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.72, 36), pulseMat);
+  pulseRing.rotation.x = -Math.PI / 2;
+  pulseRing.position.y = 0.015;
+  group.add(pulseRing);
+
+  // Subtle vertical light pillar to draw the eye across the map
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.12,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 3.6, 24, 1, true), beamMat);
+  beam.position.y = 1.8;
+  group.add(beam);
+
+  // 3D Stylized Airplane Emblem (Stage 1: Air Cargo Hub)
+  const planeGroup = new THREE.Group();
+  const planeBodyMat = getMat('#f8fafc', { roughness: 0.25, metalness: 0.25 });
+  const planeAccentMat = getMat('#0284c7', { roughness: 0.25, metalness: 0.35 });
+  const planeGoldMat = getMat('#facc15', { roughness: 0.2, metalness: 0.6 });
+
+  const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 1.85, 10), planeBodyMat);
+  fuselage.rotation.z = Math.PI / 2;
+  planeGroup.add(fuselage);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 10), planeGoldMat);
+  nose.rotation.z = -Math.PI / 2;
+  nose.position.x = 1.15;
+  planeGroup.add(nose);
+
+  const mainWing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 2.35), planeAccentMat);
+  mainWing.position.set(0.1, 0, 0);
+  planeGroup.add(mainWing);
+
+  const tailWing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.85), planeAccentMat);
+  tailWing.position.set(-0.78, 0.06, 0);
+  planeGroup.add(tailWing);
+
+  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.07), planeGoldMat);
+  tailFin.position.set(-0.76, 0.24, 0);
+  planeGroup.add(tailFin);
+
+  planeGroup.position.y = 0.55;
+  group.add(planeGroup);
+
+  // 3D Stylized Cargo Ship Emblem (Stage 2: Sea Port Hub)
+  const shipGroup = new THREE.Group();
+  const hullMat = getMat('#1d4ed8', { roughness: 0.35, metalness: 0.2 });
+  const deckMat = getMat('#f8fafc', { roughness: 0.3 });
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.36, 0.78), hullMat);
+  shipGroup.add(hull);
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.55, 4), hullMat);
+  bow.rotation.z = -Math.PI / 2;
+  bow.rotation.y = Math.PI / 4;
+  bow.position.set(1.08, 0, 0);
+  shipGroup.add(bow);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.62), deckMat);
+  bridge.position.set(-0.48, 0.38, 0);
+  shipGroup.add(bridge);
+  const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.28), planeGoldMat);
+  c1.position.set(0.22, 0.3, -0.16);
+  shipGroup.add(c1);
+  const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.28), getMat('#ef4444', { roughness: 0.35 }));
+  c2.position.set(0.22, 0.3, 0.16);
+  shipGroup.add(c2);
+  shipGroup.position.y = 0.48;
+  shipGroup.visible = false;
+  group.add(shipGroup);
+
+  group.visible = false;
+  scene.add(group);
+
+  _nextHubBeacon = {
+    group,
+    x: bx,
+    z: bz,
+    baseMat,
+    borderMat,
+    pulseRing,
+    pulseMat,
+    beamMat,
+    planeGroup,
+    shipGroup,
+    labelSprite: null,
+    labelKey: '',
+    armed: true,
+    stage: null,
+  };
+  return _nextHubBeacon;
+}
+
+function updateNextHubFloorBeacon(dt, rawDt) {
+  // Show right after East Wing expansion: Stage 1 = Air Cargo Hub, Stage 2 = Sea Port Hub
+  let stage = null;
+  if (state.eastExpanded && !state.intlUnlocked) {
+    stage = 'intl';
+  } else if (state.eastExpanded && state.intlUnlocked && !state.seaUnlocked) {
+    stage = 'sea';
+  }
+
+  if (!stage || state.activeShop !== 'domestic') {
+    if (_nextHubBeacon && _nextHubBeacon.group.visible) {
+      _nextHubBeacon.group.visible = false;
+      _nextHubBeacon.armed = true;
+    }
+    return;
+  }
+
+  const b = ensureNextHubFloorBeacon();
+  b.group.visible = true;
+  b.stage = stage;
+
+  const isIntl = stage === 'intl';
+  b.planeGroup.visible = isIntl;
+  b.shipGroup.visible = !isIntl;
+
+  const canBuyNow = isIntl
+    ? isIntlMilestoneReady() && state.cash >= INTL_UNLOCK_COST
+    : isSeaMilestoneReady() && state.cash >= SEA_UNLOCK_COST;
+
+  // Color & pulse animation
+  const accentHex = canBuyNow ? '#22c55e' : isIntl ? '#38bdf8' : '#06b6d4';
+  b.baseMat.color.set(accentHex);
+  b.beamMat.color.set(accentHex);
+  b.pulseMat.color.set(canBuyNow ? '#4ade80' : '#facc15');
+  b.borderMat.color.set(canBuyNow ? '#4ade80' : '#facc15');
+
+  const wave = (elapsed * 0.85) % 1;
+  const s = 1 + wave * 0.55;
+  b.pulseRing.scale.set(s, s, 1);
+  b.pulseMat.opacity = (1 - wave) * 0.8;
+
+  // Gentle hover + rotation for the 3D airplane / ship emblem
+  const iconGrp = isIntl ? b.planeGroup : b.shipGroup;
+  iconGrp.position.y = (isIntl ? 0.58 : 0.5) + Math.sin(elapsed * 3.2) * 0.1;
+  iconGrp.rotation.y = elapsed * 0.9;
+  if (isIntl) iconGrp.rotation.z = Math.sin(elapsed * 2.4) * 0.08;
+
+  if (b.labelSprite) b.labelSprite.position.y = 2.35 + Math.sin(elapsed * 3.5) * 0.08;
+
+  // Update label text only when state/language changes
+  const rawLbl = isIntl
+    ? canBuyNow
+      ? '✈️ UNLOCK AIR CARGO NOW!'
+      : '✈️ AIR CARGO HUB! • STEP TO VIEW'
+    : canBuyNow
+      ? '🚢 UNLOCK SEA PORT NOW!'
+      : '🚢 SEA PORT HUB! • STEP TO VIEW';
+  const lblKey = `${userSettings.lang}|${rawLbl}|${canBuyNow}`;
+  if (b.labelKey !== lblKey) {
+    b.labelKey = lblKey;
+    const translated = typeof translateText === 'function' ? translateText(rawLbl) : rawLbl;
+    updateReusableLabelSprite(b, translated, canBuyNow ? '#22c55e' : '#0284c7', b.group);
+    if (b.labelSprite) {
+      b.labelSprite.scale.set(3.5, 0.8, 1);
+      b.labelSprite.position.set(0, 2.35, 0);
+    }
+  }
+
+  // Player step-on detection
+  const dist = Math.hypot(player.position.x - b.x, player.position.z - b.z);
+  if (dist <= 1.85) {
+    if (b.armed && !state.paused && !state.adActive && !state.bankrupt) {
+      b.armed = false;
+      endJoystick();
+      playTone(880, 0.14, 'triangle', 0.11);
+      spawnBurst(b.x, 1.2, b.z, canBuyNow ? '#4ade80' : '#38bdf8', 18);
+      if (isIntl) {
+        renderIntlModal();
+        if (intlModal) intlModal.style.display = 'flex';
+      } else {
+        renderSeaModal();
+        if (seaModal) seaModal.style.display = 'flex';
+      }
+    }
+  } else if (dist > 2.35) {
+    b.armed = true;
   }
 }
 
