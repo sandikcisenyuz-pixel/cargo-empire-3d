@@ -12,31 +12,34 @@ import {
 } from '@capacitor-community/admob';
 
 // =====================================================================
-// ADMOB CONFIGURATION (Official Google iOS Test Unit IDs by default)
-// Replace with your production AdMob iOS Unit IDs and set useTestAds: false
-// before releasing to the App Store! Also update GADApplicationIdentifier in
-// ios/App/App/Info.plist with your real AdMob App ID.
+// ADMOB CONFIGURATION (Production iOS AdMob Unit IDs for Cargo Empire 3D)
 // =====================================================================
 export const ADMOB_CONFIG = {
-  useTestAds: true,
+  useTestAds: false,
   ios: {
-    rewardedAdId: 'ca-app-pub-3940256099942544/1712485313',
-    interstitialAdId: 'ca-app-pub-3940256099942544/4411468910',
+    rewardedAdId: 'ca-app-pub-4162460203428290/4862001206',
+    interstitialAdId: 'ca-app-pub-4162460203428290/5179208743',
   },
   minInterstitialIntervalMs: 90_000,
 };
 
 const state = {
   initialized: false,
+  adMobInitStarted: false,
   adMobReady: false,
   rewardedReady: false,
   rewardedLoading: false,
   interstitialReady: false,
   interstitialLoading: false,
+  interstitialLoadedAt: 0,
   lastInterstitialAt: 0,
+  lastSentMuted: null,
   npa: false,
+  onAdMobReady: null,
   lifecycleHooks: { onBackground: null, onForeground: null },
 };
+
+const INTERSTITIAL_MAX_AGE_MS = 55 * 60 * 1000; // AdMob interstitials expire after 60m
 
 export function isNativeIOS() {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
@@ -70,8 +73,10 @@ async function preloadRewarded() {
 }
 
 async function preloadInterstitial() {
-  if (!state.adMobReady || state.interstitialReady || state.interstitialLoading) return;
+  if (!state.adMobReady || state.interstitialLoading) return;
+  if (state.interstitialReady && Date.now() - state.interstitialLoadedAt < INTERSTITIAL_MAX_AGE_MS) return;
   state.interstitialLoading = true;
+  state.interstitialReady = false;
   try {
     await AdMob.prepareInterstitial({
       adId: ADMOB_CONFIG.ios.interstitialAdId,
@@ -79,6 +84,7 @@ async function preloadInterstitial() {
       npa: state.npa,
     });
     state.interstitialReady = true;
+    state.interstitialLoadedAt = Date.now();
   } catch (err) {
     console.warn('[AdMob] Interstitial preload failed:', err);
     state.interstitialReady = false;
@@ -87,7 +93,49 @@ async function preloadInterstitial() {
   }
 }
 
-export async function initNativeBridge() {
+async function initAdMobAsync() {
+  if (state.adMobInitStarted || !Capacitor.isNativePlatform()) return;
+  state.adMobInitStarted = true;
+  try {
+    // Wait until app is active and splash transition has settled so iOS 15+ never drops ATT prompt
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    if (Capacitor.getPlatform() === 'ios') {
+      try {
+        const appState = await App.getState().catch(() => ({ isActive: true }));
+        if (appState?.isActive !== false) {
+          const status = await AdMob.trackingAuthorizationStatus();
+          if (status?.status === 'notDetermined') {
+            await AdMob.requestTrackingAuthorization();
+          }
+        }
+        const finalStatus = await AdMob.trackingAuthorizationStatus();
+        state.npa = finalStatus?.status !== 'authorized';
+      } catch {
+        state.npa = true;
+      }
+    }
+
+    await AdMob.initialize({
+      initializeForTesting: ADMOB_CONFIG.useTestAds,
+    });
+    state.adMobReady = true;
+    if (state.lastSentMuted !== null) {
+      AdMob.setApplicationMuted({ muted: Boolean(state.lastSentMuted) }).catch(() => {});
+    }
+    state.onAdMobReady?.(true);
+
+    // Preload both formats in the background so first tap is snappy
+    preloadRewarded();
+    preloadInterstitial();
+  } catch (err) {
+    console.warn('[AdMob] Init failed:', err);
+    state.adMobReady = false;
+    state.onAdMobReady?.(false);
+  }
+}
+
+export async function initNativeBridge({ onAdMobReady } = {}) {
+  if (onAdMobReady) state.onAdMobReady = onAdMobReady;
   if (state.initialized) return { adMobReady: state.adMobReady };
   state.initialized = true;
 
@@ -106,39 +154,18 @@ export async function initNativeBridge() {
       if (isActive) {
         StatusBar.hide().catch(() => {});
         state.lifecycleHooks.onForeground?.();
+        if (state.adMobReady && !state.rewardedReady) preloadRewarded();
+        if (state.adMobReady && (!state.interstitialReady || Date.now() - state.interstitialLoadedAt >= INTERSTITIAL_MAX_AGE_MS)) {
+          preloadInterstitial();
+        }
       } else {
         state.lifecycleHooks.onBackground?.();
       }
     });
   } catch {}
 
-  // 3. App Tracking Transparency (iOS 14+) + AdMob initialization
-  try {
-    if (Capacitor.getPlatform() === 'ios') {
-      try {
-        const status = await AdMob.trackingAuthorizationStatus();
-        if (status?.status === 'notDetermined') {
-          await AdMob.requestTrackingAuthorization();
-        }
-        const finalStatus = await AdMob.trackingAuthorizationStatus();
-        state.npa = finalStatus?.status !== 'authorized';
-      } catch {
-        state.npa = true;
-      }
-    }
-
-    await AdMob.initialize({
-      initializeForTesting: ADMOB_CONFIG.useTestAds,
-    });
-    state.adMobReady = true;
-
-    // Preload both formats in the background so first tap is snappy
-    preloadRewarded();
-    preloadInterstitial();
-  } catch (err) {
-    console.warn('[AdMob] Init failed:', err);
-    state.adMobReady = false;
-  }
+  // 3. Kick off ATT + AdMob initialization asynchronously after first frame (never stalls splash/loading!)
+  initAdMobAsync();
 
   return { adMobReady: state.adMobReady };
 }
@@ -151,9 +178,12 @@ export async function hideSplashScreen() {
 }
 
 export async function setNativeAdMuted(muted) {
+  const next = Boolean(muted);
+  if (state.lastSentMuted === next) return;
+  state.lastSentMuted = next;
   if (!state.adMobReady) return;
   try {
-    await AdMob.setApplicationMuted({ muted: Boolean(muted) });
+    await AdMob.setApplicationMuted({ muted: next });
   } catch {}
 }
 
@@ -176,9 +206,14 @@ export async function showNativeRewardedAd({ onPause, onResume, onReward, onErro
 
   let earned = false;
   let settled = false;
+  let safetyTimer = null;
   const handles = [];
 
   const cleanup = async () => {
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     for (const h of handles) {
       try {
         await h.remove();
@@ -221,15 +256,19 @@ export async function showNativeRewardedAd({ onPause, onResume, onReward, onErro
     );
 
     onPause?.();
-    await AdMob.showRewardVideoAd();
-    // Note: on iOS, showRewardVideoAd resolves when reward is granted, while
-    // Dismissed fires once the fullscreen ad overlay closes. Add a safety fallback
-    // in case Dismissed does not fire.
-    setTimeout(() => {
+    // Long safety fallback only (90s) in case iOS drops Dismissed; never unpause early during end-card!
+    safetyTimer = setTimeout(() => {
       if (!settled) finish(earned, earned ? null : 'dismissed');
-    }, 1500);
+    }, 90_000);
+
+    const res = await AdMob.showRewardVideoAd();
+    if (res && (res.amount !== undefined || res.type !== undefined)) {
+      earned = true;
+    }
   } catch (err) {
-    await finish(false, 'unfilled', err);
+    const code = String(err?.code || err?.message || '');
+    const wasCancelled = code.includes('REWARDED_AD_CANCELLED') || code.includes('dismissed');
+    await finish(earned, earned ? null : (wasCancelled ? 'dismissed' : 'unfilled'), err);
   }
 }
 
@@ -245,16 +284,21 @@ export async function showNativeInterstitialAd({ onPause, onResume, onComplete }
     return;
   }
 
-  if (!state.interstitialReady) {
+  if (!state.interstitialReady || now - state.interstitialLoadedAt >= INTERSTITIAL_MAX_AGE_MS) {
     preloadInterstitial();
     onComplete?.();
     return;
   }
 
   let settled = false;
+  let safetyTimer = null;
   const handles = [];
 
   const cleanup = async () => {
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     for (const h of handles) {
       try {
         await h.remove();
@@ -287,10 +331,11 @@ export async function showNativeInterstitialAd({ onPause, onResume, onComplete }
     );
 
     onPause?.();
-    await AdMob.showInterstitial();
-    setTimeout(() => {
+    // showInterstitial() resolves immediately on ad.present() on iOS; wait for Dismissed event (60s safety net)
+    safetyTimer = setTimeout(() => {
       if (!settled) finish();
-    }, 1500);
+    }, 60_000);
+    await AdMob.showInterstitial();
   } catch {
     await finish();
   }

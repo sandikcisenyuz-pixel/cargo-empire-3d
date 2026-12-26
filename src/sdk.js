@@ -93,12 +93,14 @@ export const CrazySDK = {
         nativeBridge = await import('./capacitor-bridge.js');
         nativeBridge.setAppLifecycleHooks(this._appHooks);
         const res = await Promise.race([
-          nativeBridge.initNativeBridge(),
-          new Promise((resolve) => setTimeout(() => resolve({ adMobReady: false }), 6000)),
+          nativeBridge.initNativeBridge({
+            onAdMobReady: (ready) => this._setAdsAvailable(Boolean(ready)),
+          }),
+          new Promise((resolve) => setTimeout(() => resolve({ adMobReady: false }), 2500)),
         ]);
         this.initialized = true;
         this.environment = 'capacitor';
-        this._setAdsAvailable(Boolean(res?.adMobReady));
+        if (res?.adMobReady) this._setAdsAvailable(true);
       } catch (err) {
         console.warn('[SDK] Capacitor bridge init failed:', err);
         this.initialized = true;
