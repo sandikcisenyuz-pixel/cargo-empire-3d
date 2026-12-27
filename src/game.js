@@ -1,4 +1,4 @@
-﻿import * as THREE from '../lib/three.module.min.js';
+import * as THREE from '../lib/three.module.min.js';
 import { CrazySDK } from './sdk.js';
 
 const IS_NATIVE_CAPACITOR = Boolean(window.Capacitor?.isNativePlatform?.());
@@ -258,7 +258,7 @@ const I18N_TR_EXACT = {
   '🏢 Main Logistics Bases': '🏢 Ana Lojistik Üsleri',
   '🌍 Franchise HQ': '🌍 Franchise',
   '✨ Mythic Temples (Special Realms)': '✨ Mitolojik Tapınaklar (Özel Diyarlar)',
-  '🏛️ Mythic Realms (Egypt & Greece)': '🏛️ Mitolojik Diyarlar (Mısır & Yunan)',
+  '🏛️ Mythic Realms': '🏛️ Mitolojik Diyarlar',
   '⚙️ Settings': '⚙️ Ayarlar',
   '🌐 Language': '🌐 Dil',
   '⚡ 2x Fleet Speed': '⚡ 2x Filo Hızı',
@@ -2104,6 +2104,7 @@ let _activeSprintContract = null;
 let _sprintCooldown = 0;
 let tutStepIdx = 0;
 let tutDone = false;
+let guideReview = false;
 let _skipSaveOnUnload = false;
 const _hudRevealedFlags = { bar: false, day: false, carry: false, fleet: false, shipped: false, fest: false };
 
@@ -2265,10 +2266,7 @@ function getMaintenanceBeltMult() {
 
 // Progressive Disclosure: keep Steps 1–4 of the first-time experience super clean & stress-free!
 function isEarlyOnboardingActive() {
-  if (IS_DEBUG_MODE || IS_SELFTEST) return false;
-  if (typeof tutDone === 'undefined' || tutDone) return false;
-  const step = typeof tutStepIdx !== 'undefined' ? tutStepIdx : 99;
-  return step < 4 && state.shippedCount === 0 && state.purchaseLog.length === 0;
+  return !tutDone && !guideReview && !IS_DEBUG_MODE && !IS_SELFTEST;
 }
 
 var state = {
@@ -2284,7 +2282,6 @@ var state = {
   billGraceTimer: 0,
   adActive: false,
   paused: false,
-  trailerPaused: false,
   cashAdCooldown: 0,
   helperUnlocked: false,
   clerkUnlocked: false,     // Cargo Receptionist behind drop counter!
@@ -2565,6 +2562,7 @@ const carryEl = document.getElementById('carry-display');
 const expensesPillEl = document.getElementById('expenses-pill');
 const cyclePnlEl = document.getElementById('cycle-pnl');
 const billTimerEl = document.getElementById('bill-timer');
+const debugLevelValue = document.getElementById('dbg-level-value');
 const fleetLevelEl = document.getElementById('fleet-level');
 const dayPillEl = document.getElementById('day-pill');
 const dayDisplayEl = document.getElementById('day-display');
@@ -2851,6 +2849,8 @@ function calcBillAmount() {
   return calcExpenseBreakdown().total;
 }
 
+// Local test bonus stays out of the purchase log and saved empire.
+let debugLevelBonus = 0;
 function calcFleetLevel() {
   let lv = 0;
   couriers.forEach((c) => (lv += c.tier + 1));
@@ -2905,7 +2905,7 @@ function calcFleetLevel() {
     lv += Math.max(0, state.greeceStaffLevel - 1);
     if (state.greeceAutoLoaderUnlocked) lv += 2;
   }
-  return Math.max(1, lv);
+  return Math.max(1, lv) + debugLevelBonus;
 }
 
 let _lastHudCashInt = null;
@@ -3228,6 +3228,7 @@ function checkNewMapUnlockNotifications(canUnlockIntl, canUnlockSea, canUnlockEg
 let _lastPromoTickKey = '';
 function updateHUD() {
   const lvNow = calcFleetLevel();
+  if (IS_LOCAL_HOST && debugLevelValue) setText(debugLevelValue, 'Lv. ' + lvNow);
   const isInDebt = state.cash < 0;
   const cashInt = Math.trunc(state.cash);
   setText(cashEl, `${isInDebt ? '-' : ''}$${Math.abs(cashInt).toLocaleString('en-US')}`);
@@ -3424,6 +3425,7 @@ function updateHUD() {
     }
   }
   const earlyFtue = isEarlyOnboardingActive();
+  document.body.classList.toggle('first-shift', earlyFtue);
   if (expensesPillEl) expensesPillEl.style.display = earlyFtue ? 'none' : 'inline-flex';
   if (btnPromo) btnPromo.style.display = earlyFtue ? 'none' : 'inline-flex';
 
@@ -3694,11 +3696,181 @@ function isInActiveShopAtX(wx) {
   return getShopIdAtX(wx) === state.activeShop;
 }
 
+// Camera visibility is independent of shop ownership and background income.
+const perfParams = IS_LOCAL_HOST ? new URLSearchParams(location.search) : null;
+const showPerf = perfParams?.has('perf') || perfParams?.has('debug');
+const cameraVolume = new THREE.Frustum();
+const viewProjection = new THREE.Matrix4();
+const chunkBox = new THREE.Box3();
+const shopViews = {};
+function addShopView(id, left, right) {
+  shopViews[id] = {
+    box: new THREE.Box3(new THREE.Vector3(left, -3, -25), new THREE.Vector3(right, 13, 25)),
+    inView: true, pending: 0, ticks: 0
+  };
+}
+addShopView('domestic', -25, 25);
+addShopView('intl', 23, 69);
+addShopView('sea', 65, SEA_OX + 35);
+addShopView('egypt', EGYPT_OX - 35, EGYPT_OX + 35);
+addShopView('greece', GREECE_OX - 35, GREECE_OX + 35);
+
+function updateShopViews() {
+  camera.updateMatrixWorld();
+  cameraVolume.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const id in shopViews) {
+    const view = shopViews[id];
+    view.inView = id === state.activeShop || cameraVolume.intersectsBox(view.box);
+  }
+}
+
+// Partition only fixed, direct mesh children. Keep animated objects, nested
+// assemblies and the rebuildable airport walkway under their original parent.
+const staticCells = new WeakMap();
+function partitionScenery(root) {
+  const bins = new Map();
+  for (const mesh of root.children.slice()) {
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.matrixAutoUpdate || mesh.children.length) continue;
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    chunkBox.copy(geo.boundingBox).applyMatrix4(mesh.matrix);
+    const key = Math.floor(mesh.position.x / 10) + ',' + Math.floor(mesh.position.z / 10);
+    let cell = bins.get(key);
+    if (!cell) {
+      cell = { group: new THREE.Group(), box: new THREE.Box3(), casts: false };
+      cell.group.matrixAutoUpdate = false;
+      bins.set(key, cell);
+    }
+    cell.group.add(mesh);
+    cell.box.union(chunkBox);
+    cell.casts ||= mesh.castShadow;
+  }
+  const cells = Array.from(bins.values());
+  for (const cell of cells) root.add(cell.group);
+  staticCells.set(root, cells);
+}
+
+let hiddenCells = 0, cellCount = 0;
+function cullScenery(root) {
+  if (!root?.visible) return;
+  if (!staticCells.has(root)) partitionScenery(root);
+  root.updateWorldMatrix(true, false);
+  for (const cell of staticCells.get(root)) {
+    chunkBox.copy(cell.box).applyMatrix4(root.matrixWorld).expandByScalar(0.35);
+    // Preserve off-camera casters whose projected shadows reach visible ground.
+    if (cell.casts && renderer.shadowMap.enabled) {
+      const drop = Math.max(0, chunkBox.max.y + 3);
+      chunkBox.min.x -= drop * 12 / 22;
+      chunkBox.min.z -= drop * 14 / 22;
+      chunkBox.min.y = Math.min(chunkBox.min.y, -3);
+    }
+    const visible = cameraVolume.intersectsBox(chunkBox);
+    if (visible !== cell.group.visible && cell.casts) renderer.shadowMap.needsUpdate = true;
+    cell.group.visible = visible;
+    cellCount++;
+    if (!visible) hiddenCells++;
+  }
+}
+
+// Only background shops batch time. Flush the remainder on entry, keeping
+// individual steps within the normal 50 ms physical simulation limit.
+function shopStep(id, dt) {
+  const view = shopViews[id];
+  view.pending += dt;
+  if (!view.inView && view.pending < 0.05 - 1e-8) return 0;
+  const step = view.inView || dt > 0.05 ? view.pending : Math.min(0.05, view.pending);
+  view.pending -= step;
+  if (showPerf) view.ticks++;
+  return step;
+}
+function tickShop(id, dt, update) {
+  let remaining = shopStep(id, dt);
+  if (remaining <= 0) return;
+  if (remaining <= 0.05) { update(remaining); return; }
+  while (remaining > 1e-8) {
+    const step = Math.min(remaining, 0.05);
+    update(step);
+    remaining -= step;
+  }
+}
+
+let perfPanel, perfStart = 0, perfFrames = 0, perfCalls = 0, perfTriangles = 0;
+// Fit the existing light volume to visible receivers. A caster and its
+// shadow share light-space X/Y. Round outward to avoid resizing every frame.
+const shadowPoint = new THREE.Vector3();
+const shadowExtent = new THREE.Box3();
+function fitCampusShadows() {
+  if (!renderer.shadowMap.enabled || !renderer.shadowMap.needsUpdate) return;
+  const sc = dirLight.shadow.camera;
+  sc.position.copy(dirLight.position);
+  sc.lookAt(dirLight.target.position);
+  sc.updateMatrixWorld();
+  shadowExtent.makeEmpty();
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    shadowPoint.set(x, y, 1).unproject(camera).sub(camera.position);
+    if (shadowPoint.y >= -0.001) {
+      shadowExtent.min.set(-28, -20, 0);
+      shadowExtent.max.set(28, 20, 0);
+      break;
+    }
+    for (const height of [-3, 9]) {
+      shadowPoint.set(x, y, 1).unproject(camera).sub(camera.position);
+      shadowPoint.multiplyScalar((height - camera.position.y) / shadowPoint.y)
+        .add(camera.position).applyMatrix4(sc.matrixWorldInverse);
+      shadowExtent.expandByPoint(shadowPoint);
+    }
+  }
+  const left = Math.max(-28, 2 * Math.floor(shadowExtent.min.x / 2) - 2);
+  const right = Math.min(28, 2 * Math.ceil(shadowExtent.max.x / 2) + 2);
+  const bottom = Math.max(-20, 2 * Math.floor(shadowExtent.min.y / 2) - 2);
+  const top = Math.min(20, 2 * Math.ceil(shadowExtent.max.y / 2) + 2);
+  if (right <= left || top <= bottom) return;
+  if (sc.left === left && sc.right === right && sc.top === top && sc.bottom === bottom) return;
+  Object.assign(sc, { left, right, top, bottom });
+  sc.updateProjectionMatrix();
+}
+
+function renderCampus() {
+  updateShopViews();
+  hiddenCells = cellCount = 0;
+  cullScenery(warehouseShellGroup);
+  cullScenery(intlRootGroup);
+  cullScenery(seaStaticEnvGroup);
+  cullScenery(seaWarehouseShellGroup);
+  fitCampusShadows();
+  renderer.render(scene, camera);
+  if (!showPerf) return;
+  const now = performance.now();
+  if (!perfPanel) {
+    perfPanel = document.createElement('pre');
+    perfPanel.style.cssText = 'position:fixed;left:6px;bottom:44px;z-index:9999;pointer-events:none;margin:0;padding:5px 8px;border-radius:5px;background:#071522db;color:#bbf7d0;font:11px/1.4 monospace';
+    document.body.appendChild(perfPanel);
+    perfStart = now;
+  }
+  perfFrames++;
+  perfCalls += renderer.info.render.calls;
+  perfTriangles += renderer.info.render.triangles;
+  const ms = now - perfStart;
+  if (ms < 1000) return;
+  const rates = [];
+  for (const id in shopViews) {
+    const v = shopViews[id];
+    if (v.ticks) rates.push(id + ' ' + Math.round(v.ticks * 1000 / ms));
+    v.ticks = 0;
+  }
+  perfPanel.textContent = Math.round(perfFrames * 1000 / ms) + ' FPS · ' + (ms / perfFrames).toFixed(1) + ' ms\n' +
+    Math.round(perfCalls / perfFrames) + ' calls · ' + Math.round(perfTriangles / perfFrames) + ' tris\n' +
+    hiddenCells + '/' + cellCount + ' cells culled · ' + (renderer.shadowMap.enabled ? 'shadows' : 'no shadows') +
+    '\nHz: ' + rates.join(' / ');
+  perfFrames = perfCalls = perfTriangles = 0;
+  perfStart = now;
+}
+
 function isShopVisibleAtX(wx) {
   if (typeof state === 'undefined') return true;
   if (wx >= GREECE_OX - 35) return state.activeShop === 'greece';
   if (wx >= EGYPT_OX - 35) return state.activeShop === 'egypt';
-  return state.activeShop === 'domestic' || state.activeShop === 'intl' || state.activeShop === 'sea';
+  return shopViews[getShopIdAtX(wx)].inView && state.activeShop !== 'egypt' && state.activeShop !== 'greece';
 }
 
 const _floatVec = new THREE.Vector3();
@@ -6149,6 +6321,7 @@ function rebuildWarehouseShell(animatePop = false) {
   }
 
   if (animatePop) shellPopTimer = 0.35;
+  staticCells.delete(warehouseShellGroup);
   freezeStaticTree(warehouseShellGroup, false);
   if (skinStateReady && typeof rebuildShopDecor === 'function') rebuildShopDecor();
 }
@@ -6231,6 +6404,7 @@ function updateAngryHeadFlames(dt) {
       activeAngryFlames.delete(c);
       return;
     }
+    if (!isShopVisibleAtX(c.position.x)) return;
     rig.grp.visible = true;
     const t = elapsed * 14 + rig.seed;
     const inten = rig.intensity; // 0..1
@@ -6744,8 +6918,8 @@ function disposeCustomer(c) {
 let elapsed = 0;
 function animateLimbs(obj, moving, speed = 5.0, dt = 0.016, smoothStop = false) {
   const l = obj.userData.limbs;
-  if (!l) return;
-  if (obj.userData.sitting) return;
+  if (!l || obj.userData.sitting) return;
+  if (obj !== player && obj.parent === scene && !isShopVisibleAtX(obj.position.x)) return;
   const bg = obj.userData.bodyGroup;
   const holding = (obj.userData.stackGroup?.children?.length || 0) > 0;
   const armRest = holding ? -0.78 : 0;
@@ -7800,13 +7974,24 @@ function applyConveyorLevelStats() {
   }
 }
 
+// Shared visual textures must not inherit the background shop tick rate.
+function animateVisibleBelts(dt) {
+  let speed = 0;
+  if (state.activeShop === 'egypt' && state.egyptConveyorUnlocked) speed = getEgyptBeltSpeedMult();
+  else if (state.activeShop === 'greece' && state.greeceConveyorUnlocked) speed = getGreeceBeltSpeedMult();
+  else if (shopViews.sea.inView && state.seaConveyorUnlocked) speed = getSeaBeltSpeedMult();
+  else if (shopViews.domestic.inView && state.conveyorUnlocked) speed = getBeltSpeedMult();
+  if (!speed) return;
+  const offset = dt * 1.6 * speed;
+  beltTex.offset.x -= offset;
+  beltTexSouth.offset.x -= offset;
+  beltTexNorth.offset.x -= offset;
+}
+
 function updateConveyor(dt) {
   if (!state.conveyorUnlocked) return;
   const spdMult = getBeltSpeedMult();
   const gap = getBeltGap();
-  beltTex.offset.x -= dt * 1.6 * spdMult;
-  beltTexSouth.offset.x -= dt * 1.6 * spdMult;
-  beltTexNorth.offset.x -= dt * 1.6 * spdMult;
 
   conveyorSpawnTimer += dt;
   const startClear = conveyorBoxes.every((b) => b.mesh.position.x > BELT.startX + gap);
@@ -8841,7 +9026,7 @@ function drawPadDenied(prog, ratio) {
   tex.needsUpdate = true;
 }
 
-function createUpgradePad({ x, z, cost, color, label, onBuy, repeatable = false, visibleWhen = null, compact = false, upkeep = 0, getUpkeep = null, trailerKey = null, getTrailerMeta = null }) {
+function createUpgradePad({ x, z, cost, color, label, onBuy, repeatable = false, visibleWhen = null, compact = false, upkeep = 0, getUpkeep = null, trailerKey = null, getBenefit = null }) {
   const padGroup = new THREE.Group();
   // Chunky Neo-Brutalist #111111 black plinth so every upgrade button pops unmistakably off any floor!
   const frame = new THREE.Mesh(PAD_BASE_GEO, getMat('#111111', { roughness: 0.35, metalness: 0.15 }));
@@ -8885,7 +9070,7 @@ function createUpgradePad({ x, z, cost, color, label, onBuy, repeatable = false,
 
   const pad = {
     x, z, cost, color, label, upkeep, getUpkeep,
-    trailerKey, getTrailerMeta,
+    trailerKey, getBenefit,
     ring: padGroup, coreMat, beamMat, beam, prog,
     sprite: null, onBuy, repeatable, visibleWhen, compact,
     active: true, armed: true, grace: 0, charge: 0, tickTimer: 0,
@@ -8937,11 +9122,13 @@ function updatePads(dt = 0.016) {
   const graceNeed = IS_SELFTEST ? 0 : PAD_GRACE_TIME;
   const deniedGraceNeed = IS_SELFTEST ? 0 : Math.min(graceNeed, 0.14);
   const chargeNeed = IS_SELFTEST ? 0.18 : PAD_CHARGE_TIME;
+  const showPreview = tutDone && !IS_SELFTEST && !_isRestoringSave;
+  let nearestPad = null, nearestDistance = 1.9;
 
   for (let i = 0; i < pads.length; i++) {
     const pad = pads[i];
     if (!pad.active) continue;
-    const shown = isShopVisibleAtX(pad.x) && (!pad.visibleWhen || pad.visibleWhen());
+    const shown = (!isEarlyOnboardingActive() || (pad === guidePad() && (tutStepIdx >= 7 || state.cash >= pad.cost))) && isShopVisibleAtX(pad.x) && (!pad.visibleWhen || pad.visibleWhen());
     if (!shown) {
       if (pad.ring.visible) pad.ring.visible = false;
       if (pad.sprite && pad.sprite.visible) pad.sprite.visible = false;
@@ -8957,26 +9144,16 @@ function updatePads(dt = 0.016) {
       continue;
     }
     const canAfford = state.cash >= pad.cost;
-    const onPad = Math.hypot(player.position.x - pad.x, player.position.z - pad.z) < PAD_RADIUS;
+    const distance = Math.hypot(player.position.x - pad.x, player.position.z - pad.z);
+    const inside = distance < PAD_RADIUS;
+    if (!inside) pad.waitForExit = false;
+    const onPad = inside && !pad.waitForExit;
     if (!pad.ring.visible) pad.ring.visible = true;
     if (pad.sprite && !pad.sprite.visible) pad.sprite.visible = true;
 
-    if (onPad && !IS_SELFTEST && !_isRestoringSave && typeof maybeShowPadTrailer === 'function') {
-      if (maybeShowPadTrailer(pad)) {
-        // Keep pad armed so as soon as the player closes the trailer modal,
-        // it immediately charges & purchases without having to step out and back in!
-        pad.armed = true;
-        pad.grace = 0;
-        pad.charge = 0;
-        pad.tickTimer = 0;
-        pad.deniedArmed = true;
-        pad.deniedGrace = 0;
-        pad.deniedFlash = 0;
-        pad.ring.position.set(pad.x, 0, pad.z);
-        if (pad.sprite) pad.sprite.position.x = pad.x;
-        if (pad.prog) drawPadProgress(pad.prog, 0);
-        return;
-      }
+    if (showPreview && pad.armed && !pad.waitForExit && distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestPad = pad;
     }
 
     const hasUpkeepTag = (typeof pad.getUpkeep === 'function' ? pad.getUpkeep(pad) : (pad.upkeep || 0)) > 0;
@@ -9000,13 +9177,6 @@ function updatePads(dt = 0.016) {
             pad.deniedGrace = 0;
             pad.deniedFlash = 1.0;
             if (!IS_SELFTEST && !_isRestoringSave) {
-              const missing = Math.max(1, Math.ceil(pad.cost - state.cash));
-              spawnBurst(pad.x, 0.35, pad.z, '#ef4444', 8);
-              spawnFloatingText(
-                new THREE.Vector3(pad.x, pad.compact ? 1.55 : 1.9, pad.z),
-                `💸 NEED $${missing.toLocaleString('en-US')}!`,
-                '#f87171'
-              );
               triggerCashDeniedPulse();
               playErrorSound();
               triggerHaptic('denied');
@@ -9153,8 +9323,17 @@ function updatePads(dt = 0.016) {
         state.lastPurchaseCost = boughtCost;
         state.lastPurchaseTime = elapsed;
         state.purchaseLog.push({ l: boughtLabel, x: Math.round(pad.x * 10), z: Math.round(pad.z * 10) });
+        const purchaseInfo = !IS_SELFTEST && !_isRestoringSave ? padSummary(pad) : null;
         playUpgradeSuccessSound();
         pad.onBuy(pad);
+        if (purchaseInfo) {
+          pad.waitForExit = true;
+          celebratePad(pad, purchaseInfo);
+        }
+        if (pad === helperUpgradePad && state.helperUnlocked) guideEvent(8);
+        else if (pad === conveyorBuildPad && state.conveyorUnlocked) guideEvent(7);
+        else if (pad === clerkUpgradePad && state.clerkUnlocked) guideEvent(6);
+        else if (pad === couriers[0]?.upgradePad && couriers[0].tier > 0) guideEvent(5);
         if (!pad.repeatable) removePad(pad);
         if (typeof saveEmpireProgress === 'function') saveEmpireProgress();
         // Immediate intuitive cash-reserve warning if this buy leaves less cash than upcoming bill!
@@ -9176,6 +9355,7 @@ function updatePads(dt = 0.016) {
       }
     }
   }
+  updatePadInfo(nearestPad?.waitForExit ? null : nearestPad, dt);
 }
 
 // Per-slot vehicle quality upgrade (Scooter -> Moto -> Van -> Truck)
@@ -9191,19 +9371,10 @@ function createVehicleUpgradePad(c) {
     color: '#f59e0b',
     label: `LV.${c.tier + 2} ${VEHICLE_SHORT_NAMES[c.tier + 1]}`,
     trailerKey: 'vehicle_upgrade',
-    getTrailerMeta: () => {
+    getBenefit: () => {
       const cur = VEHICLE_TIERS[c.tier];
       const next = VEHICLE_TIERS[Math.min(VEHICLE_TIERS.length - 1, c.tier + 1)];
-      return {
-        title: `🚚 Vehicle Upgrade: ${next.name}`,
-        badge: `$${cur.pay} → $${next.pay}/box`,
-        desc: `Upgrades this dock's ${cur.name} into a faster, higher-capacity ${next.name} so every delivery pays much more.`,
-        highlights: [
-          `📦 Parcel Capacity: ${cur.cap} → ${next.cap} boxes per trip`,
-          `💰 Payout per Parcel: $${cur.pay} → $${next.pay} (+$${next.pay - cur.pay}/box)`,
-          `⚡ Faster delivery speed with very low extra upkeep`,
-        ],
-      };
+      return fleetBenefit(cur, next);
     },
     getUpkeep: () => Math.max(0, (VEHICLE_UPKEEP[c.tier + 1] || 0) - (VEHICLE_UPKEEP[c.tier] || 0)),
     repeatable: true,
@@ -9428,10 +9599,10 @@ function spawnStaffUpgradePad() {
   });
   if (typeof showTutorialTip === 'function') {
     showTutorialTip(
-      '💡 OPS',
-      '⚙️ Staff & Belt Upgrade Unlocked!',
-      'Upgrades Helpers AND Conveyor speed/capacity together — Lv.3 unlocks Gold Scanner & Lv.5 unlocks Mega Scanner!',
-      9,
+      '↑',
+      guideText('Staff & belt upgrade available', 'Ekip ve bant yükseltmesi açıldı'),
+      guideText('Speed up handling and transport.', 'Paket işleme ve taşıma hızını artır.'),
+      3.5,
       new THREE.Vector3(staffUpgradePad.x, 0, staffUpgradePad.z)
     );
   }
@@ -9553,10 +9724,10 @@ const conveyorBuildPad = createUpgradePad({
     if (canShow && !conveyorTipShown && !_isRestoringSave && !IS_SELFTEST && typeof showTutorialTip === 'function' && !state.conveyorUnlocked) {
       conveyorTipShown = true;
       showTutorialTip(
-        '💡 CONVEYOR',
-        '⚙️ Conveyor Belt Unlocked!',
-        'Moves parcels to Dock lanes & draws +14% more customers per belt — watch the +$74/bill power cost!',
-        9,
+        '↑',
+        guideText('Conveyor available', 'Konveyör açıldı'),
+        guideText('Send parcels to the docks automatically.', 'Paketleri peronlara otomatik gönder.'),
+        3.5,
         new THREE.Vector3(-2.5, 0, -7.2)
       );
     }
@@ -10371,7 +10542,11 @@ function updateForklift(dt) {
 function updateHelper(dt) {
   // Animate Cargo Receptionist greeting/stamping motion when active
   if (clerkNPC) {
-    if (clerkAnimTimer > 0) {
+    if (clerkArrival > 0) {
+      clerkArrival = Math.max(0, clerkArrival - dt);
+      clerkNPC.position.z = RECEPTION_ZONE.z - 2.3 * clerkArrival / 0.95;
+      animateLimbs(clerkNPC, true, 3, dt);
+    } else if (clerkAnimTimer > 0) {
       clerkAnimTimer = Math.max(0, clerkAnimTimer - dt);
       const l = clerkNPC.userData.limbs;
       if (l) {
@@ -10552,7 +10727,7 @@ function spawnCustomer() {
     getRushDayPatienceMult() *
     getSetPatienceMult();
   c.userData.maxPatience = c.userData.patience;
-  const dropCount = state.northExpanded && Math.random() < 0.5 ? 2 : 1;
+  const dropCount = isEarlyOnboardingActive() && tutStepIdx >= 5 ? 2 : (state.northExpanded && Math.random() < 0.5 ? 2 : 1);
   const festExpMult = typeof getTodayFestival === 'function' ? getTodayFestival().expressMult : 1.0;
   const expressChance = Math.min(0.9, (0.12 + (state.brandValue / 100) * 0.26) * festExpMult); // Higher Brand + Festivals attract more Express/Special parcels!
   c.userData.boxes = Array.from({ length: dropCount }, () => rollCustomerParcelType(expressChance, 'domestic'));
@@ -10628,11 +10803,14 @@ function updateCustomers(dt) {
     const convSlots = getActiveConveyorSlots();
     const minInterval = state.rushDay ? 1.05 : Math.max(1.25, 2.3 - convSlots * 0.18);
     customerSpawnTimer = Math.max(minInterval, baseInterval / Math.max(0.45, demand));
+    if (isEarlyOnboardingActive()) customerSpawnTimer = Math.min(3.5, customerSpawnTimer);
     spawnCustomer();
   }
 
   const walkSpd = getCustomerWalkSpeed();
-  const playerAtReception = Math.hypot(player.position.x - RECEPTION_ZONE.x, player.position.z - RECEPTION_ZONE.z) < RECEPTION_ZONE.radius;
+  const playerAtReception = Math.hypot(player.position.x - RECEPTION_ZONE.x, player.position.z - RECEPTION_ZONE.z) <
+    (isEarlyOnboardingActive() ? 1.15 : RECEPTION_ZONE.radius) &&
+    (!isEarlyOnboardingActive() || tutStepIdx === 1 || tutStepIdx >= 5);
   const clerkServing = state.clerkUnlocked;
   const activelyServingFront = !!(frontCounterCustBefore && (playerAtReception || clerkServing) && dropCounter.items.length < dropCounter.max);
   const hasSofaNow = skinStateReady && skinState.decor.includes('sofa');
@@ -10646,13 +10824,9 @@ function updateCustomers(dt) {
 
     if (ud.phase === 'waiting' || ud.phase === 'toScale' || ud.phase === 'toCounter' || ud.phase === 'atCounter') {
       const pauseForCheckout = activelyServingFront && c === frontCounterCustBefore;
-      if (!pauseForCheckout) {
+      if (!pauseForCheckout && !isEarlyOnboardingActive()) {
         const rate = ud.phase === 'atCounter' ? 1.05 : 1.25;
         ud.patience -= dt * rate * getClerkPatienceShield() * getRushDayDecayMult();
-        // During first-time onboarding Steps 1-5, never let customers rage-quit while the player is learning!
-        if (!IS_DEBUG_MODE && !IS_SELFTEST && !tutDone && tutStepIdx < 5 && ud.maxPatience > 0) {
-          ud.patience = Math.max(ud.patience, ud.maxPatience * 0.45);
-        }
       }
       const ratio = Math.max(0, ud.patience / ud.maxPatience);
       if (pb) {
@@ -10884,6 +11058,7 @@ function updateCustomers(dt) {
         const weightPrice = Math.round(calcWeightShippingPrice(ud.weightKg || 2.5) * streakBonusMult * vipMult * spFeeMult * (dropped / (ud.initialBoxCount || 1)));
         const fee = weightPrice + dropped * (clerkTip + coffeeTip);
         depositCashOnDesk(fee);
+        if (playerAtReception) guideEvent(1);
         if (isFinished) {
           state.happyStreak = nextStreak;
           state.satisfaction = Math.min(100, state.satisfaction + (ud.isVip ? 10 : state.clerkUnlocked ? 5 : 3));
@@ -11020,12 +11195,6 @@ window.addEventListener('keydown', (e) => {
     toggleUserMute();
     return;
   }
-  if (state.trailerPaused) {
-    if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
-      skipPadTrailer(true);
-    }
-    return;
-  }
   if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) {
     if (state.adActive || state.bankrupt) return;
     if (e.code === 'Escape' && closeTopOverlayModal()) return;
@@ -11094,7 +11263,6 @@ const JOY_MODAL_IDS = [
   'wheel-modal',
   'pause-modal',
   'bankrupt-modal',
-  'pad-trailer-modal',
 ];
 const JOY_UI_BLOCKER_SELECTOR =
   '#hud .pill, #hud .brand-card, #hud .debt-warning, #hub-stats-bar, #festival-pill, #shop-tabs, .ad-buttons, #extras-drawer, #debug-drawer, #mode-switch, #tutorial-card, #bill-banner, #controls-hint, #ach-toast, [role="dialog"], [role="menu"], button, a, input, select, textarea';
@@ -11109,7 +11277,7 @@ function isAnyOverlayModalOpen() {
 function isUiBlockedForJoystick(e) {
   if (!joyZone || e.target !== joyZone) return true;
   if (e.pointerType === 'mouse' && e.button !== 0) return true;
-  if (state.paused || state.trailerPaused || state.adActive || state.bankrupt) return true;
+  if (state.paused || state.adActive || state.bankrupt) return true;
   if (isAnyOverlayModalOpen()) return true;
   const dbg = document.getElementById('debug-drawer');
   if (dbg && getComputedStyle(dbg).display !== 'none') return true;
@@ -11188,7 +11356,7 @@ window.addEventListener('touchcancel', () => endJoystick(), { passive: true });
 // ADS (game fully pauses & mutes while an ad plays)
 // =====================================================================
 function syncGameplayState() {
-  if (!state.adActive && !state.bankrupt && !state.paused && !state.trailerPaused) {
+  if (!state.adActive && !state.bankrupt && !state.paused) {
     CrazySDK.gameplayStart();
   } else {
     CrazySDK.gameplayStop();
@@ -11361,13 +11529,10 @@ btnAdBill.addEventListener('click', () => {
 // BILLS (Realistic Itemized Expenses scaled by Fleet Level & Assets)
 // =====================================================================
 function updateBills(dt) {
+  if (isEarlyOnboardingActive()) return;
   if (IS_DEBUG_MODE && debugConfig.disableBills) return;
   if (state.pendingBill === 0) {
     state.billTimer -= dt;
-    if (isEarlyOnboardingActive() && state.billTimer < 25) {
-      state.billTimer = 25;
-      return;
-    }
     if (state.billTimer <= 0) {
       state.billTimer = getBillingInterval();
       if (state.billShieldCycles > 0) {
@@ -11399,7 +11564,7 @@ function updateBills(dt) {
       triggerHaptic('warn');
     }
   } else {
-    if (!tutIsHoldingBill()) state.billGraceTimer -= dt;
+    state.billGraceTimer -= dt;
     if (state.billGraceTimer <= 0) {
       settleBillPayment(state.pendingBill, false);
     }
@@ -11598,7 +11763,6 @@ function triggerBankruptcy(reason, { silent = false } = {}) {
   state.bankrupt = true;
   state.bankruptReason = reason || 'Your cargo company ran out of credit!';
   state.paused = false;
-  state.trailerPaused = false;
   if (_wheelSpinTimerId) {
     clearTimeout(_wheelSpinTimerId);
     _wheelSpinTimerId = null;
@@ -11622,7 +11786,6 @@ function triggerBankruptcy(reason, { silent = false } = {}) {
   if (contractsModal) contractsModal.style.display = 'none';
   if (missionsModal) missionsModal.style.display = 'none';
   if (pauseModal) pauseModal.style.display = 'none';
-  if (padTrailerModal) padTrailerModal.style.display = 'none';
   if (debugDrawer) debugDrawer.style.display = 'none';
   if (achToastEl) achToastEl.style.display = 'none';
   CrazySDK.gameplayStop();
@@ -11646,6 +11809,7 @@ function triggerBankruptcy(reason, { silent = false } = {}) {
 }
 
 function updateBankruptcy(dt) {
+  if (isEarlyOnboardingActive()) return;
   if (state.bankrupt || IS_SELFTEST || (IS_DEBUG_MODE && debugConfig.disableBills)) return;
   if (state.cash < 0) {
     state.wasInDebt = true;
@@ -11758,7 +11922,6 @@ function clearAllSerializedData() {
     CrazySDK.storage.removeItem(DAILY_STORAGE_KEY);
     if (typeof RETENTION_STORAGE_KEY === 'string') CrazySDK.storage.removeItem(RETENTION_STORAGE_KEY);
     if (typeof TUTORIAL_STORAGE_KEY === 'string') CrazySDK.storage.removeItem(TUTORIAL_STORAGE_KEY);
-    if (typeof PAD_TRAILER_STORAGE_KEY === 'string') CrazySDK.storage.removeItem(PAD_TRAILER_STORAGE_KEY);
     if (typeof SKIN_STORAGE_KEY === 'string') CrazySDK.storage.removeItem(SKIN_STORAGE_KEY);
     const keysToRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -11990,6 +12153,12 @@ function resolvePlayerObstacles(pos) {
 
 let actionTimer = 0;
 let playerIsMoving = false;
+// Only the staff side can trigger manual collection. Cash meshes stay on the counter.
+function atCashier(counter, zone) {
+  const { x, z } = player.position;
+  return z <= counter.z - 0.8 && Math.hypot(x - zone.x, z - zone.z) <= 1.6;
+}
+
 function updatePlayer(dt) {
   let mx = joyVec.x;
   let mz = joyVec.y;
@@ -12085,6 +12254,10 @@ function updatePlayer(dt) {
     }
     player.rotation.y = smoothAngleLerp(player.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-18 * dt));
     const movedDist = Math.hypot(player.position.x - prevX, player.position.z - prevZ);
+    if (isEarlyOnboardingActive() && tutStepIdx === 0) {
+      guideMoved += movedDist;
+      if (guideMoved >= 0.75) guideEvent(0);
+    }
     const actualSpeed = dt > 0.0001 ? movedDist / dt : 0;
     playerIsMoving = actualSpeed > 0.2;
     if (playerIsMoving) {
@@ -12097,17 +12270,22 @@ function updatePlayer(dt) {
     animateLimbs(player, false, 0, dt, true);
   }
 
+  // The acceptance fee is already on the desk before the courier delivers.
+  // Pick it up on entry, even between the usual timed interactions.
+  const firstCollection = tutStepIdx === 4 && isEarlyOnboardingActive();
+  const canCollect = CASH_DESK.amount > 0 && atCashier(dropCounter, RECEPTION_ZONE) &&
+    (!isEarlyOnboardingActive() || tutStepIdx >= 4);
   actionTimer += dt;
-  if (actionTimer < 0.11) return;
+  if (actionTimer < 0.11 && !(firstCollection && canCollect)) return;
   actionTimer = 0;
 
   const near = (o, r) => Math.hypot(player.position.x - o.x, player.position.z - o.z) < r;
 
-  // Manually collect physical 3D cash pile from Domestic, International, Sea Port, Egypt, OR Greece Counter Register!
-  if (CASH_DESK.amount > 0 && near({ x: dropCounter.x, z: dropCounter.z }, 2.75)) {
+  if (canCollect) {
     const collected = Math.floor(CASH_DESK.amount);
     CASH_DESK.amount = 0;
     state.cash += collected;
+    guideEvent(4);
     if (state.cash > state.peakCash) state.peakCash = state.cash;
     syncCashDeskVisuals();
     spawnCashPickupShow(CASH_DESK.stackX + 0.18, 1.12, CASH_DESK.stackZ + 0.12, collected, '#2ee573', '#FFE600');
@@ -12119,7 +12297,7 @@ function updatePlayer(dt) {
     }
     return;
   }
-  if (state.intlUnlocked && INTL_CASH_DESK.amount > 0 && intlDropCounter && near({ x: intlDropCounter.x, z: intlDropCounter.z }, 2.75)) {
+  if (state.intlUnlocked && INTL_CASH_DESK.amount > 0 && intlDropCounter && atCashier(intlDropCounter, INTL_RECEPTION_ZONE)) {
     const collected = Math.floor(INTL_CASH_DESK.amount);
     INTL_CASH_DESK.amount = 0;
     state.cash += collected;
@@ -12134,7 +12312,7 @@ function updatePlayer(dt) {
     }
     return;
   }
-  if (state.seaUnlocked && SEA_CASH_DESK.amount > 0 && seaDropCounter && near({ x: seaDropCounter.x, z: seaDropCounter.z }, 2.75)) {
+  if (state.seaUnlocked && SEA_CASH_DESK.amount > 0 && seaDropCounter && atCashier(seaDropCounter, SEA_RECEPTION_ZONE)) {
     const collected = Math.floor(SEA_CASH_DESK.amount);
     SEA_CASH_DESK.amount = 0;
     state.cash += collected;
@@ -12149,7 +12327,7 @@ function updatePlayer(dt) {
     }
     return;
   }
-  if (state.egyptUnlocked && typeof EGYPT_CASH_DESK !== 'undefined' && EGYPT_CASH_DESK.amount > 0 && egyptDropCounter && near({ x: egyptDropCounter.x, z: egyptDropCounter.z }, 2.75)) {
+  if (state.egyptUnlocked && typeof EGYPT_CASH_DESK !== 'undefined' && EGYPT_CASH_DESK.amount > 0 && egyptDropCounter && atCashier(egyptDropCounter, EGYPT_RECEPTION_ZONE)) {
     const collected = Math.floor(EGYPT_CASH_DESK.amount);
     EGYPT_CASH_DESK.amount = 0;
     state.cash += collected;
@@ -12164,7 +12342,7 @@ function updatePlayer(dt) {
     }
     return;
   }
-  if (state.greeceUnlocked && typeof GREECE_CASH_DESK !== 'undefined' && GREECE_CASH_DESK.amount > 0 && greeceDropCounter && near({ x: greeceDropCounter.x, z: greeceDropCounter.z }, 2.75)) {
+  if (state.greeceUnlocked && typeof GREECE_CASH_DESK !== 'undefined' && GREECE_CASH_DESK.amount > 0 && greeceDropCounter && atCashier(greeceDropCounter, GREECE_RECEPTION_ZONE)) {
     const collected = Math.floor(GREECE_CASH_DESK.amount);
     GREECE_CASH_DESK.amount = 0;
     state.cash += collected;
@@ -12198,10 +12376,13 @@ function updatePlayer(dt) {
     ...(state.greeceUnlocked && typeof greeceDockOutputs !== 'undefined' ? greeceDockOutputs.filter((_, idx) => greeceDockBranches[idx]?.active) : []),
   ];
   for (const src of pickupStations) {
+    if (src === dropCounter && isEarlyOnboardingActive() &&
+        ((tutStepIdx !== 2 && tutStepIdx < 5) || !near(guidePickup, 1.25))) continue;
     if (near(src, 2.4) && state.carry.length < state.maxCarry && src.items.length > 0) {
       const fromPos = getStationSlotWorldPos(src, src.items.length - 1);
       const bt = src.items.pop();
       state.carry.push(bt);
+      if (src === dropCounter) guideEvent(2);
       syncStation(src);
       syncCharacterStack(player, state.carry);
       const psg = player.userData.stackGroup;
@@ -12255,6 +12436,7 @@ function updatePlayer(dt) {
         const fromPos = getCharStackTopWorldPos(player, state.carry.length - 1);
         const bt = state.carry.pop();
         c.boxes.push(bt);
+        if (c === couriers[0]) guideEvent(3);
         c.idle = 0;
         syncCharacterStack(player, state.carry);
         syncCourierCargo(c);
@@ -12319,18 +12501,27 @@ let shadowRefreshAccum = 0;
 let lowFpsAccum = 0;
 let autoLowGfxApplied = false;
 
+function updateDomesticShop(dt) {
+  updateConveyor(dt);
+  updateExpansionSystems(dt);
+  updateForklift(dt);
+  updateCouriers(dt);
+  updateHelper(dt);
+  updateCustomers(dt);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   if (document.hidden || appBackgrounded) return; // Zero GPU burn when backgrounded!
   const rawDt = Math.min(clock.getDelta(), 0.05);
   const dt = rawDt * state.timeScale;
 
-  if (_bootLoading || state.adActive || state.bankrupt || state.paused || state.trailerPaused) {
+  if (_bootLoading || state.adActive || state.bankrupt || state.paused) {
     if (forceRenderStaticFrame) {
       forceRenderStaticFrame = false;
-      renderer.render(scene, camera);
+      renderCampus();
     }
-    return; // Zero wasted GPU renders while frozen on boot, pause, trailer, ad, or bankruptcy screen
+    return; // Zero wasted GPU renders while frozen on boot, pause, ad, or bankruptcy screen
   }
   forceRenderStaticFrame = true;
 
@@ -12438,24 +12629,20 @@ function animate() {
   updateBankruptcy(dt);
   updatePlayer(rawDt); // Player movement stays smooth & controllable even at 5x Debug time scale!
   updatePads(rawDt);
-  updateConveyor(dt);
-  updateExpansionSystems(dt);
-  updateForklift(dt);
+  animateVisibleBelts(dt);
+  tickShop('domestic', dt, updateDomesticShop);
   updateBursts(rawDt);
   updateCashFlights(rawDt);
   updateAngryHeadFlames(rawDt);
   updateBoxFlights(rawDt);
-  updateCouriers(dt);
-  updateHelper(dt);
-  updateCustomers(dt);
   updateBrandValue(dt);
   if (typeof updatePlayerIdleTracker === 'function') updatePlayerIdleTracker(dt, rawDt);
   if (typeof updateMiniEvents === 'function') updateMiniEvents(dt, rawDt);
   if (typeof updateSprintContract === 'function') updateSprintContract(dt, rawDt);
-  if (state.intlUnlocked) updateInternationalShop(dt);
-  if (state.seaUnlocked) updateSeaPortShop(dt);
-  if (state.egyptUnlocked && typeof updateEgyptShop === 'function') updateEgyptShop(dt);
-  if (state.greeceUnlocked && typeof updateGreeceShop === 'function') updateGreeceShop(dt);
+  if (state.intlUnlocked) tickShop('intl', dt, updateInternationalShop);
+  if (state.seaUnlocked) tickShop('sea', dt, updateSeaPortShop);
+  if (state.egyptUnlocked && typeof updateEgyptShop === 'function') tickShop('egypt', dt, updateEgyptShop);
+  if (state.greeceUnlocked && typeof updateGreeceShop === 'function') tickShop('greece', dt, updateGreeceShop);
   updateTutorial(rawDt);
   autoSaveTimer += rawDt;
   if (autoSaveTimer >= 8.0) {
@@ -12470,7 +12657,7 @@ function animate() {
     updateHUD();
   }
 
-  if (cashBeaconGroup.visible) {
+  if (shopViews.domestic.inView && cashBeaconGroup.visible) {
     const pulse = 1 + Math.sin(elapsed * 5.2) * 0.1;
     cashRingMesh.scale.set(pulse, pulse, 1);
     cashGlowDiscMat.opacity = 0.2 + Math.sin(elapsed * 5.2) * 0.12;
@@ -12479,10 +12666,10 @@ function animate() {
       CASH_DESK.labelSprite.position.y = CASH_DESK.labelBaseY + Math.sin(elapsed * 4.8) * 0.11;
     }
   }
-  if (INTL_CASH_DESK.amount > 0 && INTL_CASH_DESK.labelSprite) {
+  if (shopViews.intl.inView && INTL_CASH_DESK.amount > 0 && INTL_CASH_DESK.labelSprite) {
     INTL_CASH_DESK.labelSprite.position.y = (INTL_CASH_DESK.labelBaseY || 2.2) + Math.sin(elapsed * 4.8) * 0.11;
   }
-  if (typeof seaCashBeaconGroup !== 'undefined' && seaCashBeaconGroup && seaCashBeaconGroup.visible) {
+  if (shopViews.sea.inView && typeof seaCashBeaconGroup !== 'undefined' && seaCashBeaconGroup && seaCashBeaconGroup.visible) {
     const sp = 1 + Math.sin(elapsed * 5.2) * 0.1;
     if (seaCashRingMesh) seaCashRingMesh.scale.set(sp, sp, 1);
     if (SEA_CASH_DESK.labelSprite) {
@@ -12538,7 +12725,10 @@ function animate() {
         ? (1.55 - vpAspect) * 5.6
         : 0;
   const isoX = vpAspect < 1.0 ? -1.1 : vpAspect < 1.35 ? -2.6 : -3.8;
-  const targetCamX = player.position.x + isoX;
+  const shotWeight = updatePurchaseShot(rawDt);
+  const zoom = 1 - (purchaseShot?.zoom || 0) * shotWeight;
+  const pan = shotWeight * (vpAspect < 1 ? 0.32 : 0.52);
+  const targetCamX = player.position.x + isoX + (purchaseShot ? (purchaseShot.x - player.position.x) * pan : 0);
   const targetCamY =
     (player.position.x >= GREECE_OX - 28
       ? 15.6
@@ -12555,19 +12745,20 @@ function animate() {
         : player.position.x >= SEA_OX - 25
           ? 15.0 + (state.seaEastExpanded ? 2.5 : 0) + (state.seaNorthExpanded ? 2.5 : 0)
           : camTarget.z) + aspectPad * 0.9;
-  const targetCamZ = player.position.z + targetCamZOffset;
+  const targetCamZ = player.position.z + targetCamZOffset * zoom +
+    (purchaseShot ? (purchaseShot.z - player.position.z) * pan : 0);
   if (Math.abs(camera.position.x - targetCamX) > 35) {
     camera.position.set(targetCamX, targetCamY, targetCamZ);
   } else {
     const camXZ = 1 - Math.exp(-6 * rawDt);
     const camY = 1 - Math.exp(-3 * rawDt);
     camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, camXZ);
-    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, camY);
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY * zoom, camY);
     camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, camXZ);
   }
-  camera.lookAt(camera.position.x - isoX, 0, camera.position.z - targetCamZOffset);
+  camera.lookAt(camera.position.x - isoX, 0, camera.position.z - targetCamZOffset * zoom);
 
-  renderer.render(scene, camera);
+  renderCampus();
 }
 
 function handleViewportResize() {
@@ -13306,20 +13497,10 @@ function addIntlCourierSlot(homeX, homeZ) {
     x: homeX + 1.75, z: 2.35, cost: Math.round(VEHICLE_TIERS[c.tier].upgradeCost * INTL_VEHICLE_COST_MULT), color: '#f59e0b',
     label: `GATE LV.${c.tier + 2} ${AIRPLANE_SHORT_NAMES[c.tier + 1]}`, repeatable: true, compact: true,
     trailerKey: 'intl_plane_upgrade',
-    getTrailerMeta: () => {
+    getBenefit: () => {
       const cur = VEHICLE_TIERS[c.tier];
       const next = VEHICLE_TIERS[Math.min(VEHICLE_TIERS.length - 1, c.tier + 1)];
-      const nextPlane = AIRPLANE_SHORT_NAMES[Math.min(AIRPLANE_SHORT_NAMES.length - 1, c.tier + 1)];
-      return {
-        title: `✈️ Aircraft Upgrade: ${nextPlane}`,
-        badge: `2.2× AIR FREIGHT`,
-        desc: `Upgrades this Air Gate's cargo aircraft to a ${nextPlane} for larger pallet loads and massive international payouts!`,
-        highlights: [
-          `📦 Air-Cargo Capacity: ${cur.cap} → ${next.cap} parcels per flight`,
-          `💰 Pays 2.2× International Air-Freight value per parcel`,
-          `🛫 Faster turnaround trips from the runway apron`,
-        ],
-      };
+      return fleetBenefit(cur, next, true);
     },
     getUpkeep: () => Math.max(0, Math.round(((VEHICLE_UPKEEP[c.tier + 1] || 0) - (VEHICLE_UPKEEP[c.tier] || 0)) * 2.2)),
     onBuy: (p) => {
@@ -14384,6 +14565,11 @@ function rebuildIntlEastWall() {
 }
 
 function switchToShop(shop, { fromUnlock = false } = {}) {
+  if (!_isRestoringSave) {
+    receiptTime = 0;
+    padInfo.hidden = true;
+    previewPad = null;
+  }
   const prevShop = state.activeShop || 'domestic';
   const targetShop =
     shop === 'greece' && state.greeceUnlocked ? 'greece'
@@ -14413,6 +14599,7 @@ function switchToShop(shop, { fromUnlock = false } = {}) {
   }
 
   state.activeShop = targetShop;
+  shopViews[targetShop].inView = true;
   if (tabDomesticBtn) tabDomesticBtn.classList.remove('active');
   if (tabIntlBtn) tabIntlBtn.classList.remove('active');
   if (tabSeaBtn) tabSeaBtn.classList.remove('active');
@@ -14456,6 +14643,7 @@ function switchToShop(shop, { fromUnlock = false } = {}) {
     if (skinStateReady) applyCharSkinToMesh(player, SKIN_CATALOG.boss[skinState.equipped.boss]);
   }
   resolvePlayerObstacles(player.position);
+  if (fromUnlock) startShot(player.position.x + 1.5, player.position.z - 3, -0.15);
 
   // Gentle natural-break interstitial on manual hub travel (only after 4+ min play, >=3.5 min gap, never during urgent events!)
   if (
@@ -14468,7 +14656,6 @@ function switchToShop(shop, { fromUnlock = false } = {}) {
     elapsed >= 240 &&
     !state.bankrupt &&
     !state.paused &&
-    !state.trailerPaused &&
     !state.adActive &&
     state.pendingBill === 0 &&
     state.cash >= 0 &&
@@ -17420,6 +17607,7 @@ function rebuildSeaPortShell(animatePop = false) {
   }
 
   if (animatePop) seaShellPopTimer = 0.35;
+  staticCells.delete(seaWarehouseShellGroup);
   freezeStaticTree(seaWarehouseShellGroup, false);
   // Keep animated sub-parts (roof radar & crane hook) dynamic after freezing static walls!
   if (seaRoofRadarMesh) {
@@ -17879,19 +18067,10 @@ function createSeaShipUpgradePad(ship) {
     repeatable: true,
     compact: true,
     trailerKey: 'sea_ship_upgrade',
-    getTrailerMeta: () => {
+    getBenefit: () => {
       const cur = SEA_SHIP_TIERS[ship.tier];
       const next = SEA_SHIP_TIERS[Math.min(SEA_SHIP_TIERS.length - 1, ship.tier + 1)];
-      return {
-        title: `🚢 Ship Upgrade: ${next.name}`,
-        badge: `$${cur.pay} → $${next.pay}/box`,
-        desc: `Upgrades Berth ${ship.berthIdx + 1}'s ${cur.name} into a larger ${next.name} loaded by your Port Forklifts!`,
-        highlights: [
-          `📦 Cargo Hold: ${cur.cap} → ${next.cap} boxes per voyage`,
-          `💰 Sea-Freight Payout: $${cur.pay} → $${next.pay}/box`,
-          `⚓ Faster sea speed across the harbor shipping lanes`,
-        ],
-      };
+      return fleetBenefit(cur, next);
     },
     getUpkeep: () => Math.max(0, (SEA_SHIP_TIERS[ship.tier + 1]?.upkeep || 0) - (SEA_SHIP_TIERS[ship.tier]?.upkeep || 0)),
     onBuy: (p) => {
@@ -18834,11 +19013,6 @@ function updateSeaPortShop(dt) {
   if (state.seaConveyorUnlocked) {
     const spdMult = getSeaBeltSpeedMult();
     const gap = getSeaBeltGap();
-    if (!state.conveyorUnlocked) {
-      beltTex.offset.x -= dt * 1.6 * spdMult;
-      beltTexSouth.offset.x -= dt * 1.6 * spdMult;
-      beltTexNorth.offset.x -= dt * 1.6 * spdMult;
-    }
 
     seaConveyorSpawnTimer += dt;
     const startClear = seaConveyorBoxes.every((b) => b.mesh.position.x > SEA_BELT.startX + gap);
@@ -19636,21 +19810,10 @@ function createEgyptHorseUpgradePad(h) {
     compact: true,
     getUpkeep: () => Math.max(0, (EGYPT_HORSE_TIERS[h.tier + 1]?.upkeep || 0) - (EGYPT_HORSE_TIERS[h.tier]?.upkeep || 0)),
     trailerKey: 'egypt_horse_upgrade',
-    getTrailerMeta: () => {
+    getBenefit: () => {
       const cur = EGYPT_HORSE_TIERS[h.tier] || EGYPT_HORSE_TIERS[0];
       const nxt = EGYPT_HORSE_TIERS[Math.min(EGYPT_HORSE_TIERS.length - 1, h.tier + 1)];
-      return {
-        tag: '🏺 PHARAOH STABLE TRAILER',
-        title: `🐎 Royal Mount: ${nxt.name}`,
-        badge: `$${cur.pay} → $${nxt.pay}/relic`,
-        anim: 'egypt_horse',
-        desc: `Upgrades Stable Bay ${h.idx + 1}'s ${cur.name} into a swift ${nxt.name} — galloping across the Nile desert trade route with richer ancient relic tributes!`,
-        highlights: [
-          `🏺 Caravan Load: ${cur.cap} → ${nxt.cap} sacred relics per journey`,
-          `🪙 Gold Tribute: $${cur.pay} → $${nxt.pay} per relic shipped`,
-          `🏜️ Faster gallop speed across the Pharaoh's Desert Caravan Road`,
-        ],
-      };
+      return fleetBenefit(cur, nxt);
     },
     onBuy: (pad) => {
       if (h.tier >= EGYPT_HORSE_TIERS.length - 1) {
@@ -20269,21 +20432,6 @@ function spawnEgyptStaffUpgradePad() {
     label: `☀️ EGYPT GODS LV.${state.egyptStaffLevel + 1}`,
     repeatable: true,
     trailerKey: 'egypt_staff_upgrade',
-    getTrailerMeta: () => {
-      const nextLv = Math.min(5, state.egyptStaffLevel + 1);
-      return {
-        tag: '☀️ TEMPLE BLESSING TRAILER',
-        title: `⚡ Divine Blessing & Sacred Belt Lv.${nextLv}`,
-        badge: 'PANTHEON BOOST',
-        anim: 'egypt_blessing',
-        desc: `Channels Ra's solar blessing into Seth, Horus, Bastet & Ra AND accelerates your Sacred Sandstone Conveyor for rapid temple trade!`,
-        highlights: [
-          `⚡ Boosts movement speed & relic carry capacity for all Egyptian Gods`,
-          `🏺 Accelerates the Sacred Conveyor & Golden Ankh Scanner flow`,
-          `👑 Keeps your Pharaoh Temple thriving during desert rush caravans`,
-        ],
-      };
-    },
     getUpkeep: () => egyptGodHelpers.length * 68 + (state.egyptConveyorUnlocked ? 115 : 0),
     onBuy: (pad) => {
       state.egyptStaffLevel = Math.min(5, state.egyptStaffLevel + 1);
@@ -20327,20 +20475,6 @@ function buildEgyptShop() {
     label: '⚖️ ANUBIS CLERK',
     repeatable: true,
     trailerKey: 'egypt_clerk',
-    getTrailerMeta: () => ({
-      tag: '☥ SACRED ALTAR TRAILER',
-      title: !state.egyptClerkUnlocked
-        ? '⚖️ Summon Anubis — Keeper of the Scales'
-        : `⚖️ Empower Anubis Lv.${Math.min(3, state.egyptClerkLevel + 1)}`,
-      badge: "SCALES OF MA'AT",
-      anim: 'egypt_anubis',
-      desc: 'Summons Anubis behind the Sandstone Altar to automatically weigh sacred relics on the Golden Scales of Ma’at, calm waiting Egyptian citizens, and sweep gold into your treasury!',
-      highlights: [
-        '⚖️ Auto-weighs & accepts ancient relics without you standing at the altar',
-        '🪙 Sweeps golden tribute from the Altar Treasury straight into your balance',
-        '☥ Higher Anubis levels speed up relic acceptance & soothe temple queues',
-      ],
-    }),
     getUpkeep: () => (!state.egyptClerkUnlocked ? 190 : 85),
     onBuy: (pad) => {
       if (!state.egyptClerkUnlocked) {
@@ -20392,21 +20526,6 @@ function buildEgyptShop() {
     label: `SUMMON ${EGYPT_GOD_ROSTER[0].name}`,
     repeatable: true,
     trailerKey: 'egypt_god',
-    getTrailerMeta: () => {
-      const nextGod = EGYPT_GOD_ROSTER[Math.min(EGYPT_GOD_ROSTER.length - 1, egyptGodHelpers.length)] || EGYPT_GOD_ROSTER[0];
-      return {
-        tag: '⚡ PANTHEON SUMMON TRAILER',
-        title: `⚡ Summon ${nextGod.name} — ${nextGod.desc}`,
-        badge: 'DIVINE CARRIER',
-        anim: 'egypt_god',
-        desc: `Calls ${nextGod.name} into your Ancient Egypt Temple to carry precious relics from the Sandstone Altar & Sacred Belt straight onto your waiting Desert Horses & Pharaoh Chariots!`,
-        highlights: [
-          `🏛️ Summon all 4 Egyptian Deities: ⚡ Seth, 🦅 Horus, 🐱 Bastet & ☀️ Ra`,
-          '🏺 Automatically loads waiting caravan horses nonstop',
-          '☀️ Grows even faster when paired with Divine Blessing & Sacred Belt upgrades',
-        ],
-      };
-    },
     getUpkeep: () => 195 + (state.egyptStaffLevel - 1) * 68,
     onBuy: (pad) => {
       const idx = egyptGodHelpers.length;
@@ -20472,18 +20591,6 @@ function buildEgyptShop() {
       label: `🐎 BAY ${bIdx + 1} HORSE`,
       upkeep: 75,
       trailerKey: 'egypt_horse_bay',
-      getTrailerMeta: () => ({
-        tag: '🐎 ROYAL CARAVAN TRAILER',
-        title: `🐎 Open Stable Bay ${bIdx + 1} — Desert Horse`,
-        badge: '+1 CARAVAN LANE',
-        anim: 'egypt_bay',
-        desc: `Opens Temple Stable Arch ${bIdx + 1} with a fresh Desert Horse so multiple Egyptian relic caravans can gallop out across the dunes simultaneously!`,
-        highlights: [
-          '🐎 Adds another Desert Horse ready to upgrade into War Stallion & Pharaoh Chariot',
-          '🏺 Connects automatically when your Sacred Sandstone Conveyor is built',
-          '🪙 Multiplies your Ancient Egypt Temple gold tribute per minute',
-        ],
-      }),
       visibleWhen: () => egyptCouriers.length >= bIdx,
       onBuy: () => {
         addEgyptHorseBay(bIdx);
@@ -20892,10 +20999,6 @@ function updateEgyptShop(dt) {
     const spdMult = getEgyptBeltSpeedMult();
     const spd = 2.6 * spdMult;
     const gap = Math.max(0.32, 0.55 - (Math.max(1, state.egyptConveyorLevel) - 1) * 0.05);
-    if (!state.conveyorUnlocked && !state.seaConveyorUnlocked) {
-      beltTex.offset.x -= dt * 1.6 * spdMult;
-      beltTexSouth.offset.x -= dt * 1.6 * spdMult;
-    }
     egyptConveyorSpawnTimer += dt;
     const startClear = egyptConveyorBoxes.every((b) => b.x > EGYPT_OX - 3.35 + gap);
     if (egyptConveyorSpawnTimer >= Math.max(0.16, 0.42 / spdMult) && startClear && egyptDropCounter.items.length > 0 && egyptConveyorBoxes.length < 12) {
@@ -21599,21 +21702,10 @@ function createGreecePegasusUpgradePad(p) {
     compact: true,
     getUpkeep: () => Math.max(0, (GREECE_PEGASUS_TIERS[p.tier + 1]?.upkeep || 0) - (GREECE_PEGASUS_TIERS[p.tier]?.upkeep || 0)),
     trailerKey: 'greece_pegasus_upgrade',
-    getTrailerMeta: () => {
+    getBenefit: () => {
       const cur = GREECE_PEGASUS_TIERS[p.tier] || GREECE_PEGASUS_TIERS[0];
       const nxt = GREECE_PEGASUS_TIERS[Math.min(GREECE_PEGASUS_TIERS.length - 1, p.tier + 1)];
-      return {
-        tag: '🏛️ OLYMPUS STABLE TRAILER',
-        title: `🪽 Mythic Mount: ${nxt.name}`,
-        badge: `$${cur.pay} → $${nxt.pay}/relic`,
-        anim: 'greece_pegasus',
-        desc: `Evolves Marble Stable Bay ${p.idx + 1}'s ${cur.name} into a swift ${nxt.name} — soaring down the Mount Olympus road for richer mythic gold drachma!`,
-        highlights: [
-          `🏺 Caravan Load: ${cur.cap} → ${nxt.cap} mythic relics per journey`,
-          `🪙 Gold Drachma: $${cur.pay} → $${nxt.pay} per relic shipped`,
-          `🪽 Faster winged gallop speed along Mount Olympus Road`,
-        ],
-      };
+      return fleetBenefit(cur, nxt);
     },
     onBuy: (pad) => {
       if (p.tier >= GREECE_PEGASUS_TIERS.length - 1) {
@@ -22175,21 +22267,6 @@ function spawnGreeceStaffUpgradePad() {
     label: `⚡ OLYMPUS GODS LV.${state.greeceStaffLevel + 1}`,
     repeatable: true,
     trailerKey: 'greece_staff_upgrade',
-    getTrailerMeta: () => {
-      const nextLv = Math.min(5, state.greeceStaffLevel + 1);
-      return {
-        tag: '⚡ OLYMPUS BLESSING TRAILER',
-        title: `⚡ Olympian Blessing & Marble Belt Lv.${nextLv}`,
-        badge: 'DIVINE VELOCITY',
-        anim: 'greece_blessing',
-        desc: `Channels Zeus's lightning into Zeus, Poseidon, Hades & Hermes AND accelerates your Olympus Marble Conveyor for unstoppable trade!`,
-        highlights: [
-          `⚡ Boosts sprint speed & relic carry capacity for all Olympian Gods`,
-          `🏛️ Accelerates the Marble Conveyor & Golden Lightning Arch flow`,
-          `👑 Keeps Mount Olympus flowing smoothly during rush days`,
-        ],
-      };
-    },
     getUpkeep: () => greeceGodHelpers.length * 95 + (state.greeceConveyorUnlocked ? 155 : 0),
     onBuy: (pad) => {
       state.greeceStaffLevel = Math.min(5, state.greeceStaffLevel + 1);
@@ -22233,20 +22310,6 @@ function buildGreeceShop() {
     label: '🦉 ATHENA CLERK',
     repeatable: true,
     trailerKey: 'greece_clerk',
-    getTrailerMeta: () => ({
-      tag: '🦉 WISDOM ALTAR TRAILER',
-      title: !state.greeceClerkUnlocked
-        ? '🦉 Summon Athena — Goddess of Wisdom'
-        : `🦉 Empower Athena Lv.${Math.min(3, state.greeceClerkLevel + 1)}`,
-      badge: 'AUTO MARBLE ALTAR',
-      anim: 'greece_athena',
-      desc: 'Summons Athena behind the Marble Altar to automatically weigh mythic amphorae, calm waiting Greek citizens, and sweep gold drachma into your treasury!',
-      highlights: [
-        '⚖️ Auto-weighs & accepts offerings without you standing at the altar',
-        '🪙 Sweeps golden drachma from the Marble Treasury straight into your wallet',
-        '🦉 Higher Athena levels speed up offering acceptance & soothe queues',
-      ],
-    }),
     getUpkeep: () => (!state.greeceClerkUnlocked ? 280 : 125),
     onBuy: (pad) => {
       if (!state.greeceClerkUnlocked) {
@@ -22298,21 +22361,6 @@ function buildGreeceShop() {
     label: `SUMMON ${GREECE_GOD_ROSTER[0].name}`,
     repeatable: true,
     trailerKey: 'greece_god',
-    getTrailerMeta: () => {
-      const nextGod = GREECE_GOD_ROSTER[Math.min(GREECE_GOD_ROSTER.length - 1, greeceGodHelpers.length)] || GREECE_GOD_ROSTER[0];
-      return {
-        tag: '⚡ OLYMPIAN PANTHEON TRAILER',
-        title: `⚡ Summon ${nextGod.name} — ${nextGod.desc}`,
-        badge: 'OLYMPIAN CREW',
-        anim: 'greece_god',
-        desc: `Calls ${nextGod.name} down from Mount Olympus to carry mythic offerings from Athena's Altar & Marble Belt straight onto your waiting Pegasi & Chariots!`,
-        highlights: [
-          `🏛️ Unite all 4 Olympians: ⚡ Zeus, 🔱 Poseidon, 🔥 Hades & 🪽 Hermes`,
-          '🪽 Automatically loads waiting Winged Pegasi nonstop',
-          '⚡ Grows even faster with Olympian Blessing & Marble Belt upgrades',
-        ],
-      };
-    },
     getUpkeep: () => 285 + (state.greeceStaffLevel - 1) * 95,
     onBuy: (pad) => {
       const idx = greeceGodHelpers.length;
@@ -22378,18 +22426,6 @@ function buildGreeceShop() {
       label: `🪽 BAY ${bIdx + 1} PEGASUS`,
       upkeep: 110,
       trailerKey: 'greece_pegasus_bay',
-      getTrailerMeta: () => ({
-        tag: '🪽 WINGED CARAVAN TRAILER',
-        title: `🪽 Open Stable Bay ${bIdx + 1} — Winged Colt`,
-        badge: '+1 PEGASUS LANE',
-        anim: 'greece_bay',
-        desc: `Opens Marble Stable Arch ${bIdx + 1} with a fresh Winged Colt so multiple Greek relic caravans can soar out from Mount Olympus at once!`,
-        highlights: [
-          '🪽 Adds another winged mount upgradeable to Silver Pegasus & Zeus Golden Chariot',
-          '🏛️ Connects automatically when your Olympus Marble Conveyor is built',
-          '🪙 Multiplies your Ancient Greece Temple gold drachma per minute',
-        ],
-      }),
       visibleWhen: () => greeceCouriers.length >= bIdx,
       onBuy: () => {
         addGreecePegasusBay(bIdx);
@@ -22778,10 +22814,6 @@ function updateGreeceShop(dt) {
     const spdMult = getGreeceBeltSpeedMult();
     const spd = 2.75 * spdMult;
     const gap = Math.max(0.32, 0.55 - (Math.max(1, state.greeceConveyorLevel) - 1) * 0.05);
-    if (!state.conveyorUnlocked && !state.seaConveyorUnlocked && !state.egyptConveyorUnlocked) {
-      beltTex.offset.x -= dt * 1.6 * spdMult;
-      beltTexSouth.offset.x -= dt * 1.6 * spdMult;
-    }
     greeceConveyorSpawnTimer += dt;
     const startClear = greeceConveyorBoxes.every((b) => b.x > GREECE_OX - 3.35 + gap);
     if (greeceConveyorSpawnTimer >= Math.max(0.15, 0.4 / spdMult) && startClear && greeceDropCounter.items.length > 0 && greeceConveyorBoxes.length < 12) {
@@ -24505,6 +24537,7 @@ if (btnPromo) {
   btnPromo.addEventListener('click', () => {
     endJoystick();
     renderPromoModal();
+    firstVisitHint(promoModal, 'Bring in more customers when your queue is short. Save enough for the next bill.', 'Sıra kısaldığında reklamla müşteri çek. Sonraki fatura için para ayır.');
     if (promoModal) promoModal.style.display = 'flex';
   });
 }
@@ -24643,6 +24676,7 @@ function spinLuckyWheel() {
 if (btnWheel) btnWheel.addEventListener('click', () => {
   endJoystick();
   drawLuckyWheel();
+  firstVisitHint(wheelModal, 'Use your free spin. The timer shows when you can spin for free again.', 'Ücretsiz çevirme hakkını kullan. Sayaç bitince tekrar ücretsiz çevirebilirsin.');
   wheelModal.style.display = 'flex';
 });
 if (btnWheelClose) btnWheelClose.addEventListener('click', () => {
@@ -24669,104 +24703,149 @@ const tutDescEl = document.getElementById('tut-desc');
 const tutProgFillEl = document.getElementById('tut-prog-fill');
 const btnTutSkip = document.getElementById('btn-tut-skip');
 
-const TUTORIAL_STEPS = [
-  {
-    id: 'accept',
-    title: '📦 Step 1: Accept Customer Cargo',
-    desc: 'Move behind the Reception Counter (WASD / Arrow Keys or Drag) to accept your first parcel!',
-    getTarget: () => new THREE.Vector3(dropCounter.x, 0, dropCounter.z - 1.35),
-    isDone: () => dropCounter.items.length > 0 || state.carry.length > 0 || state.shippedCount > 0,
-  },
-  {
-    id: 'pickup',
-    title: '🤲 Step 2: Pick Up the Parcel',
-    desc: 'Stand next to the Drop Counter to automatically pick up the parcel onto your back.',
-    getTarget: () => new THREE.Vector3(dropCounter.x, 0, dropCounter.z),
-    isDone: () => state.carry.length > 0 || state.shippedCount > 0 || couriers.some((c) => c.boxes.length > 0 || c.state !== 'waiting'),
-  },
-  {
-    id: 'load',
-    title: '🚲 Step 3: Load onto the Courier',
-    desc: 'Walk to Dock 1 to load the parcel onto your Courier. It will deliver and earn cash!',
-    getTarget: () => new THREE.Vector3(couriers[0] ? couriers[0].homeX : 2.0, 0, couriers[0] ? couriers[0].homeZ : 3.9),
-    isDone: () => state.shippedCount > 0 || couriers.some((c) => c.boxes.length > 0 || c.state !== 'waiting'),
-  },
-  {
-    id: 'cash',
-    title: '💵 Step 4: Collect Your Earnings',
-    desc: 'Walk over the Cash Desk to pick up the money customers paid for shipping!',
-    getTarget: () => new THREE.Vector3(CASH_DESK.x, 0, CASH_DESK.z),
-    isDone: () => CASH_DESK.amount === 0 && (state.cash > ACTIVE_CFG.startingCash || state.shippedCount > 1),
-  },
-  {
-    id: 'bill_intro',
-    title: '🧾 Step 5: Operating Expenses',
-    desc: 'Running a cargo shop costs money! Watch the 🧾 Expenses timer at the top: when it hits 0, a bill (rent, fleet, staff, utilities) arrives. Your first bill is coming in a few seconds...',
-    getTarget: () => null,
-    onActive: () => {
-      if (state.pendingBill === 0 && state.billTimer > 18) state.billTimer = 18;
-    },
-    glow: () => [billTimerEl ? billTimerEl.parentElement : null],
-    isDone: () => state.pendingBill > 0,
-  },
-  {
-    id: 'bill_pay',
-    title: '💵 Step 6: Pay Your Bill',
-    desc: () =>
-      CrazySDK.adsAvailable
-        ? 'The red banner lists each cost. Tap “Pay Now” to pay it. If you ignore it, it is auto-charged when the countdown ends. Going into debt is risky, so keep cash in reserve! (“Waive [AD]” cancels it by watching an ad.) The timer is paused while you read.'
-        : 'The red banner lists each cost. Tap “Pay Now” to pay it. If you ignore it, it is auto-charged when the countdown ends. Going into debt is risky, so keep cash in reserve! The timer is paused while you read.',
-    getTarget: () => null,
-    glow: () => [billBanner],
-    isDone: () => state.pendingBill === 0,
-  },
-  {
-    id: 'bill_tip',
-    title: '📈 Step 7: Watch Upkeep & Profit!',
-    desc: 'Every upgrade pad shows its price AND its recurring +$/bill cost. Vehicles raise profit per box cheaply, while Staff & Expansions add heavy fixed bills — always keep cash in reserve!',
-    getTarget: () => null,
-    isDone: () => tutTipTimer > 7,
-  },
-  {
-    id: 'upgrade',
-    title: '⚡ Step 8: Make Your First Investment',
-    desc: 'Compare the price & +$/bill upkeep on each Upgrade Pad. Tip: Upgrading your Courier to a Motorcycle boosts earnings fast with tiny upkeep!',
-    getTarget: () => {
-      const visiblePads = pads.filter((p) => p.active && (!p.visibleWhen || p.visibleWhen()));
-      if (visiblePads.length === 0) return null;
-      visiblePads.sort((a, b) => a.cost - b.cost);
-      return new THREE.Vector3(visiblePads[0].x, 0, visiblePads[0].z);
-    },
-    isDone: () =>
-      state.conveyorUnlocked ||
-      state.clerkUnlocked ||
-      state.helperUnlocked ||
-      state.maxCarry > 4 ||
-      state.playerSpeedLevel > 1 ||
-      state.waitingCapacity > 3 ||
-      state.customerPatience > PROD_CONFIG.customerPatience ||
-      couriers.some((c) => c.tier > 0) ||
-      couriers.length > 1,
-  },
-];
-
-let tutTipTimer = 0;
-let tutGlowEls = [];
-function tutIsHoldingBill() {
-  return !tutDone && TUTORIAL_STEPS[tutStepIdx] && TUTORIAL_STEPS[tutStepIdx].id === 'bill_pay';
+// First shift: advance only on player actions, never on a balance threshold.
+const guidePoint = new THREE.Vector3();
+const guidePickup = { x: dropCounter.x + 2.05, z: dropCounter.z };
+const guideCorner = new THREE.Vector3();
+// Keep the destination ring visible while routing footsteps around the counter and scale.
+function guideWaypoint(target) {
+  const {x,z} = player.position;
+  const right = dropCounter.x + 2.35;
+  const front = dropCounter.z + 1.45;
+  const back = RECEPTION_ZONE.z;
+  if (target.x > dropCounter.x + 1.9 && x > dropCounter.x + 1.9) return target;
+  const behind = target.z <= back + 0.25;
+  const ahead = target.z >= front - 0.25;
+  if ((behind && z <= back + 0.30) || (ahead && z >= front - 0.35)) return target;
+  if (x < right - 0.40) return guideCorner.set(right, 0, z < dropCounter.z ? back : front);
+  if (behind || ahead) return guideCorner.set(right, 0, behind ? back : front);
+  return target;
 }
+const guideText = (en, tr) => userSettings.lang === 'tr' ? tr : en;
+const guideSteps = [
+  ['Take your first steps', 'İlk adımların', 'Drag to walk, or use WASD / arrow keys.', 'Yürümek için sürükle veya WASD / yön tuşlarını kullan.'],
+  ['Meet your first customer', 'İlk müşterini karşıla', 'Stand on the green ring behind the blue counter.', 'Mavi tezgâhın arkasındaki yeşil halkada dur.'],
+  ['Pick up the parcel', 'Paketi al', 'Walk to the right end of the counter to pick it up.', 'Paketi almak için tezgâhın sağ ucuna yürü.'],
+  ['Load the bicycle', 'Bisiklete yükle', 'Walk up to the courier at Dock 1. Loading is automatic.', '1. perondaki kuryeye yaklaş. Paket otomatik yüklenir.'],
+  ['Collect your earnings', 'Kazancını al', 'Stand behind the counter, where the cashier works.', 'Parayı almak için tezgâhın arkasına, kasiyerin yerine geç.'],
+  ['Upgrade to a motorcycle', 'Motosiklete geç', 'Stand on the orange pad until the ring fills.', 'Turuncu alanda halka dolana kadar bekle.'],
+  ['Hire a clerk', 'Gişe görevlisi al', 'Stand on the blue pad. Your clerk accepts parcels and collects cash.', 'Mavi alanda bekle. Görevli paketleri kabul edip parayı toplar.'],
+  ['Build a conveyor', 'Konveyör kur', 'Stay on the yellow pad to send parcels to Dock 1 automatically.', 'Sarı alanda bekle. Bant paketleri 1. perona taşır.'],
+  ['Hire a helper', 'Yardımcı al', 'Stay on the turquoise pad to hire a helper who loads the courier.', 'Turkuaz alanda bekle. Yardımcı paketleri kuryeye yükler.'],
+];
+const lastGuideStep = guideSteps.length - 1;
+let guideIdle = 0;
+let guideMoved = 0;
+let guideRewarded = false;
+let guideLastAction = '';
+function guideEvent(index) {
+  if (!isEarlyOnboardingActive() || tutStepIdx !== index || _isRestoringSave) return;
+  if (index === lastGuideStep) {
+    finishTutorial(true);
+    return;
+  }
+  tutStepIdx++;
+  guideIdle = 0;
+  playTone(740 + tutStepIdx * 45, 0.09, 'triangle', 0.08);
+  tutCardEl?.classList.remove('guide-pop');
+  if (tutCardEl) requestAnimationFrame(() => tutCardEl.classList.add('guide-pop'));
+  // Persist after the current transaction has finished updating cargo and cash.
+  queueMicrotask(() => saveEmpireProgress(true));
+}
+function guidePad() {
+  if (tutStepIdx === 5) return couriers[0]?.upgradePad;
+  if (tutStepIdx === 6) return clerkUpgradePad;
+  if (tutStepIdx === 7) return conveyorBuildPad;
+  if (tutStepIdx === 8) return helperUpgradePad;
+  return null;
+}
+function guideTask() {
+  const courier = couriers[0];
+  const pad = guidePad();
+  const tr = guideText;
+  let target = null, action = '', note = '';
+  const goal = (key, x, z) => { action = key; target = guidePoint.set(x, 0, z); };
+  if (guideReview) return { target, action:'review', note };
+  if (tutStepIdx === 0 || tutStepIdx === 1) {
+    goal('accept', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
+    if (tutStepIdx === 1 && player.position.distanceToSquared(target) < 1.15 ** 2)
+      note = tr('Stay here while the customer weighs the parcel.', 'Müşteri paketi tarttırırken burada bekle.');
+  } else if (tutStepIdx === 2) goal('pickup', guidePickup.x, guidePickup.z);
+  else if (tutStepIdx === 3) goal('load', courier.homeX, courier.homeZ);
+  else if (tutStepIdx === 4) {
+    goal('cash', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
+    if (!CASH_DESK.amount) note = tr('Courier en route. Wait behind the counter for payment.', 'Kurye yolda. Ödemeyi almak için tezgâhın arkasında bekle.');
+  } else if (pad) {
+    const gap = Math.ceil(pad.cost - state.cash);
+    if (gap <= 0 || tutStepIdx >= 7) {
+      // Keep the beacon on the purchase even when the player leaves to earn more.
+      goal('buy', pad.x, pad.z);
+      if (gap > 0) {
+        const shortage = tr('$' + gap + ' to go. ', '$' + gap + ' eksik. ');
+        note = shortage + (state.carry.length
+          ? tr('Load your parcels onto the courier at Dock 1.', 'Paketlerini 1. perondaki kuryeye yükle.')
+          : state.conveyorUnlocked
+            ? tr('Move parcels from the belt exit to the courier.', 'Bant çıkışındaki paketleri kuryeye taşı.')
+            : tr('Take parcels from the right end of the counter to Dock 1.', 'Tezgâhın sağından paket alıp 1. perona taşı.'));
+      }
+    } else {
+      const prefix = tr('$' + gap + ' to go. ', '$' + gap + ' eksik. ');
+      if (CASH_DESK.amount >= gap || (CASH_DESK.amount && !state.carry.length && !dropCounter.items.length)) {
+        goal('cash', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
+        note = prefix + tr('Collect your cash from behind the counter.', 'Parayı tezgâhın arkasından al.');
+      } else if (state.carry.length && courier.state === 'waiting' && courier.boxes.length < VEHICLE_TIERS[courier.tier].cap) {
+        goal('load', courier.homeX, courier.homeZ);
+        note = prefix + tr('Load the courier at Dock 1.', '1. perondaki kuryeye paket yükle.');
+      } else if (dropCounter.items.length && state.carry.length < state.maxCarry) {
+        goal('pickup', guidePickup.x, guidePickup.z);
+        note = prefix + tr('Pick up the next parcels.', 'Tezgâhtaki paketleri al.');
+      } else if (state.carry.length >= state.maxCarry) {
+        goal('load', courier.homeX, courier.homeZ);
+        note = prefix + tr('Wait at Dock 1 for the courier.', '1. peronda kuryenin dönüşünü bekle.');
+      } else {
+        goal('accept', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
+        note = prefix + tr('Accept the next order at the counter.', 'Tezgâhta yeni sipariş al.');
+      }
+    }
+  }
+  return { target, action, note };
+}
+
+function restoreGuide(g) {
+  if (!g || g.version !== 1 || !Number.isInteger(g.step) || g.step < 0 || g.step > lastGuideStep) return false;
+  guideRewarded = !!g.rewarded;
+  if (g.done || tutDone || guideRewarded) { tutDone = true; return true; }
+  tutStepIdx = g.step;
+  const parcels = (a, max) => Array.isArray(a) ? a.filter(b => typeof b === 'string').slice(0, max) : [];
+  state.carry = parcels(g.carry, state.maxCarry);
+  dropCounter.items = parcels(g.counter, dropCounter.max);
+  const c = couriers[0];
+  c.boxes = parcels(g.loaded, VEHICLE_TIERS[c.tier].cap);
+  c.idle = 0;
+  syncStation(dropCounter);
+  syncCharacterStack(player, state.carry);
+  syncCourierCargo(c);
+  if (tutStepIdx === 4 && !CASH_DESK.amount && !c.boxes.length) tutStepIdx = 3;
+  if (tutStepIdx === 3 && !state.carry.length) tutStepIdx = 2;
+  if (tutStepIdx === 2 && !dropCounter.items.length) tutStepIdx = 1;
+  if (tutStepIdx === 5 && c.tier > 0) tutStepIdx++;
+  if (tutStepIdx === 6 && state.clerkUnlocked) tutStepIdx++;
+  if (tutStepIdx === 7 && state.conveyorUnlocked) tutStepIdx++;
+  return true;
+}
+let tutGlowEls = [];
 function setTutGlow(els) {
   tutGlowEls.forEach((e) => e && !els.includes(e) && e.classList.remove('tut-glow'));
   els.forEach((e) => e && e.classList.add('tut-glow'));
   tutGlowEls = els;
 }
-let tutCompleteBannerTimer = 0;
+
 
 try {
   if (
     (!IS_DEBUG_MODE && CrazySDK.storage.getItem(TUTORIAL_STORAGE_KEY) === 'done') ||
     IS_SELFTEST ||
-    (IS_DEBUG_MODE && ACTIVE_CFG.startMaxed)
+    IS_DEBUG_MODE || (IS_LOCAL_HOST && new URLSearchParams(location.search).has('maxed'))
   ) {
     tutDone = true;
   }
@@ -24830,32 +24909,54 @@ function hideTutorialArrows() {
   tutPathChevrons.forEach((c) => (c.wrap.visible = false));
 }
 
-function finishTutorial(celebrate = true) {
-  tutDone = true;
-  hideTutorialArrows();
-  setTutGlow([]);
-  if (!IS_DEBUG_MODE) {
-    try {
-      CrazySDK.storage.setItem(TUTORIAL_STORAGE_KEY, 'done');
-    } catch {}
-  }
-  if (celebrate && tutCardEl) {
-    tutCompleteBannerTimer = 3.5;
-    if (tutBadgeEl) tutBadgeEl.textContent = '✓ DONE';
-    if (tutTitleEl) tutTitleEl.textContent = '🎉 Tutorial Complete!';
-    if (tutDescEl) tutDescEl.textContent = 'You know the ropes! Hire staff, upgrade your fleet, and watch your expenses.';
-    if (tutProgFillEl) tutProgFillEl.style.width = '100%';
-    if (btnTutSkip) btnTutSkip.style.display = 'none';
-    tutCardEl.style.display = 'flex';
-    playFanfare();
-  } else if (tutCardEl) {
-    tutCardEl.style.display = 'none';
-  }
+function firstVisitHint(modal, en, tr) {
+  const heading = modal?.querySelector('.wheel-title');
+  if (!heading || !tutDone) return;
+  modal.querySelector('.first-visit-hint')?.remove();
+  const key = 'cargo_empire_hint_' + modal.id;
+  try {
+    if (CrazySDK.storage.getItem(key)) return;
+    CrazySDK.storage.setItem(key, 'seen');
+  } catch { return; }
+  const hint = document.createElement('div');
+  hint.className = 'first-visit-hint modal-sub';
+  hint.textContent = guideText(en, tr);
+  heading.after(hint);
 }
 
+function finishTutorial(celebrate = true) {
+  if (tutDone) return;
+  if (!guideReview) {
+    for (const pad of pads) {
+      if (Math.hypot(player.position.x - pad.x, player.position.z - pad.z) < PAD_RADIUS) pad.waitForExit = true;
+    }
+  }
+  const reward = celebrate && tutStepIdx === lastGuideStep && !guideReview && !guideRewarded &&
+    state.clerkUnlocked && state.conveyorUnlocked && state.helperUnlocked;
+  tutDone = true;
+  guideReview = false;
+  tutTipBanner = null;
+  hideTutorialArrows();
+  setTutGlow([]);
+  tutCardEl.classList.remove('guide-idle', 'guide-move', 'guide-final', 'guide-pop');
+  tutCardEl.style.display = 'none';
+  document.body.classList.remove('first-shift');
+  if (reward) {
+    guideRewarded = true;
+    state.cash += 100;
+    state.peakCash = Math.max(state.peakCash, state.cash);
+    playFanfare();
+    showSysToast(guideText('First shift complete! +$100', 'İlk vardiya tamamlandı! +$100'), 2600);
+  }
+  if (!IS_DEBUG_MODE && !IS_SELFTEST) {
+    saveEmpireProgress(true);
+    try { CrazySDK.storage.setItem(TUTORIAL_STORAGE_KEY, 'done'); } catch {}
+  }
+  updateHUD();
+}
 let tutTipBanner = null;
 function showTutorialTip(badge, title, desc, duration = 9, targetPos = null) {
-  if (_isRestoringSave) return;
+  if (_isRestoringSave || !tutDone) return;
   tutTipBanner = { badge, title, desc, timer: duration, max: duration, target: targetPos };
 }
 
@@ -24867,6 +24968,7 @@ if (btnTutSkip) {
       if (tutCardEl) tutCardEl.style.display = 'none';
       return;
     }
+    if (guideReview && tutStepIdx < lastGuideStep) { tutStepIdx++; return; }
     finishTutorial(false);
   });
 }
@@ -24876,6 +24978,13 @@ let _lastTutPct = -1;
 function updateTutorial(dt) {
   if (tutDone) {
     if (tutTipBanner) {
+      if (!padInfo.hidden) {
+        tutTipBanner = null;
+        tutCardEl.style.display = 'none';
+        _lastTutRenderKey = '';
+        hideTutorialArrows();
+        return;
+      }
       tutTipBanner.timer -= dt;
       if (tutTipBanner.timer <= 0) {
         tutTipBanner = null;
@@ -24889,14 +24998,15 @@ function updateTutorial(dt) {
         const tipKey = `tip|${userSettings.lang}|${tutTipBanner.badge}|${tutTipBanner.title}|${tutTipBanner.desc}`;
         if (_lastTutRenderKey !== tipKey) {
           _lastTutRenderKey = tipKey;
+          tutCardEl.classList.add('auto-tip');
           tutCardEl.style.display = 'flex';
           setText(tutBadgeEl, tutTipBanner.badge);
           setText(tutTitleEl, tutTipBanner.title);
           setText(tutDescEl, tutTipBanner.desc);
-          if (btnTutSkip) {
-            btnTutSkip.style.display = 'inline-block';
-            setText(btnTutSkip, 'OK');
-          }
+          if (btnTutSkip) btnTutSkip.style.display = 'none';
+
+
+
         }
         const pct = Math.max(0, Math.round((tutTipBanner.timer / tutTipBanner.max) * 100));
         if (tutProgFillEl && pct !== _lastTutPct) {
@@ -24917,47 +25027,37 @@ function updateTutorial(dt) {
       }
       return;
     }
-    if (tutCompleteBannerTimer > 0) {
-      tutCompleteBannerTimer -= dt;
-      if (tutCompleteBannerTimer <= 0 && tutCardEl) {
-        tutCardEl.style.display = 'none';
-        _lastTutRenderKey = '';
-      }
-    }
     return;
   }
 
-  let advancedAny = false;
-  while (tutStepIdx < TUTORIAL_STEPS.length && TUTORIAL_STEPS[tutStepIdx].isDone()) {
-    tutStepIdx++;
-    advancedAny = true;
+  const step = guideSteps[tutStepIdx];
+  const {target, action, note} = guideTask();
+  if (playerIsMoving || guideLastAction !== action) guideIdle = 0;
+  else guideIdle += dt;
+  guideLastAction = action;
+  const idle = guideIdle >= 5 && !note && target && player.position.distanceToSquared(target) > 2.25;
+  const key = [userSettings.lang, tutStepIdx, action, note, !!idle, guideReview].join('|');
+  if (_lastTutRenderKey !== key) {
+    _lastTutRenderKey = key;
+    tutCardEl.classList.remove('auto-tip');
+    const last = tutStepIdx === lastGuideStep;
+    const pad = guidePad();
+    const price = pad && !guideReview ? ' · $' + pad.cost : '';
+    tutCardEl.style.display = 'flex';
+    tutCardEl.classList.toggle('guide-idle', !!idle);
+    tutCardEl.classList.toggle('guide-move', tutStepIdx === 0);
+    tutCardEl.classList.toggle('guide-final', last);
+    setText(tutBadgeEl, (tutStepIdx + 1) + ' / ' + guideSteps.length);
+    setText(tutTitleEl, guideText(step[0], step[1]) + price);
+    const hint = idle ? guideText('Follow the arrows. ', 'Okları takip et. ') : '';
+    setText(tutDescEl, hint + (note || guideText(step[2], step[3])));
+    setText(btnTutSkip, guideReview ? (last ? guideText('Done','Bitir') : guideText('Next','İleri')) :
+      guideText('Skip','Atla'));
+    btnTutSkip.style.display = 'inline-block';
+    tutProgFillEl.style.width = ((tutStepIdx + 1) / guideSteps.length * 100) + '%';
+    tutRing.material.color.set(action === 'accept' ? '#4ade80' : '#fde047');
+    setTutGlow(action === 'cash' ? [cashPillEl] : []);
   }
-  if (advancedAny) playTone(880, 0.1, 'triangle', 0.1);
-
-  if (tutStepIdx >= TUTORIAL_STEPS.length) {
-    _lastTutRenderKey = '';
-    finishTutorial(true);
-    return;
-  }
-
-  const step = TUTORIAL_STEPS[tutStepIdx];
-  if (step.id === 'bill_tip') tutTipTimer += dt;
-  if (step.onActive) step.onActive();
-  setTutGlow(step.glow ? step.glow() : []);
-  if (tutCardEl) {
-    const descStr = typeof step.desc === 'function' ? step.desc() : step.desc;
-    const stepKey = `step|${userSettings.lang}|${tutStepIdx}|${descStr}`;
-    if (_lastTutRenderKey !== stepKey) {
-      _lastTutRenderKey = stepKey;
-      tutCardEl.style.display = 'flex';
-      setText(tutBadgeEl, `${tutStepIdx + 1} / ${TUTORIAL_STEPS.length}`);
-      setText(tutTitleEl, step.title);
-      setText(tutDescEl, descStr);
-      if (tutProgFillEl) tutProgFillEl.style.width = `${((tutStepIdx + 1) / TUTORIAL_STEPS.length) * 100}%`;
-    }
-  }
-
-  const target = step.getTarget();
   if (target) {
     tutBeaconGroup.visible = true;
     tutBeaconGroup.position.set(target.x, 0, target.z);
@@ -24967,15 +25067,17 @@ function updateTutorial(dt) {
     const s = 0.92 + Math.sin(elapsed * 4.5) * 0.14;
     tutRing.scale.set(s, s, 1);
 
-    const dx = target.x - player.position.x;
-    const dz = target.z - player.position.z;
+    const waypoint = guideWaypoint(target);
+    const dx = waypoint.x - player.position.x;
+    const dz = waypoint.z - player.position.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 1.7) {
+    if (dist > (waypoint === target ? 0.9 : 0.25)) {
       tutPointer.visible = true;
       const nx = dx / dist;
       const nz = dz / dist;
-      tutPointer.position.set(player.position.x + nx * 1.25, 0.65, player.position.z + nz * 1.25);
-      tutPointer.lookAt(target.x, 0.65, target.z);
+      const reach = Math.min(1.25, dist * 0.75);
+      tutPointer.position.set(player.position.x + nx * reach, 0.65, player.position.z + nz * reach);
+      tutPointer.lookAt(waypoint.x, 0.65, waypoint.z);
 
       // Animated floor chevron trail flowing smoothly from player to target
       const flowOffset = (elapsed * 1.35) % 1;
@@ -24988,7 +25090,7 @@ function updateTutorial(dt) {
         }
         ch.wrap.visible = true;
         ch.wrap.position.set(player.position.x + nx * dAlong, 0.12, player.position.z + nz * dAlong);
-        ch.wrap.lookAt(target.x, 0.12, target.z);
+        ch.wrap.lookAt(waypoint.x, 0.12, waypoint.z);
         ch.mat.opacity = 0.35 + Math.sin(t * Math.PI) * 0.6;
       });
     } else {
@@ -25000,777 +25102,137 @@ function updateTutorial(dt) {
   }
 }
 
-// =====================================================================
-// UPGRADE PAD TRAILER SYSTEM (Shown once on first arrival per upgrade)
-// =====================================================================
-const PAD_TRAILER_STORAGE_KEY = 'cargo_empire_pad_trailers_v1';
-const padTrailerModal = document.getElementById('pad-trailer-modal');
-const trailerCardEl = document.getElementById('trailer-card');
-const trailerTagEl = document.getElementById('trailer-tag');
-const trailerBadgeFloatEl = document.getElementById('trailer-badge-float');
-const trailerAnimEl = document.getElementById('trailer-anim');
-const trailerTitleEl = document.getElementById('trailer-title');
-const trailerDescEl = document.getElementById('trailer-desc');
-const trailerHighlightsEl = document.getElementById('trailer-highlights');
-const trailerStatsEl = document.getElementById('trailer-stats');
-const btnTrailerSkip = document.getElementById('btn-trailer-skip');
-const btnTrailerClose = document.getElementById('btn-trailer-close');
+// Proximity preview. The live price and benefit are captured before onBuy changes the pad.
+const padInfo = document.getElementById('pad-info');
+const padName = document.getElementById('pad-name');
+const padBenefit = document.getElementById('pad-benefit');
+const padPrice = document.getElementById('pad-price');
+const padBill = document.getElementById('pad-bill');
+const padTrack = document.getElementById('pad-track');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let previewPad = null, previewAge = 0, previewKey = '', receiptTime = 0;
+let purchaseShot = null, clerkArrival = 0;
 
-const seenPadTrailers = new Set();
-let trailerOpenedAt = 0;
-
-function loadSeenPadTrailers() {
-  if (IS_DEBUG_MODE) return;
-  try {
-    const raw = CrazySDK.storage.getItem(PAD_TRAILER_STORAGE_KEY);
-    if (!raw) return;
-    const arr = JSON.parse(raw);
-    if (Array.isArray(arr)) {
-      arr.forEach((k) => {
-        if (typeof k === 'string' && k) seenPadTrailers.add(k);
-      });
-    }
-  } catch {}
+function fleetBenefit(cur, next, air = false) {
+  return guideText('Load ', 'Yük ') + cur.cap + ' → ' + next.cap +
+    (air ? '' : '   ·   $' + cur.pay + ' → $' + next.pay + guideText('/box', '/kutu'));
 }
 
-function saveSeenPadTrailers() {
-  if (IS_DEBUG_MODE) return;
-  try {
-    CrazySDK.storage.setItem(PAD_TRAILER_STORAGE_KEY, JSON.stringify([...seenPadTrailers]));
-  } catch {}
+function padSummary(pad) {
+  const key = pad.trailerKey || '';
+  const tr = guideText;
+  let benefit;
+  if (pad.getBenefit) benefit = pad.getBenefit();
+  else if (key.endsWith('clerk')) benefit = /LV/i.test(pad.label)
+    ? tr('Faster check-in', 'Daha hızlı kabul')
+    : tr('Auto check-in & cash pickup', 'Otomatik kabul ve tahsilat');
+  else if (key.endsWith('staff_upgrade')) benefit = tr('Faster staff and belts', 'Daha hızlı ekip ve bantlar');
+  else if (key.endsWith('auto_loader')) benefit = tr('Automatic loading', 'Otomatik yükleme');
+  else if (key.endsWith('conveyor')) benefit = tr('Moves cargo to the docks', 'Paketleri perona taşır');
+  else if (key.endsWith('helper') || key.endsWith('_god')) benefit = tr('Carries cargo for you', 'Paketleri senin için taşır');
+  else if (key.endsWith('expand_east')) benefit = tr('More space for docks', 'Yeni peronlar için alan');
+  else if (key.endsWith('expand_north')) benefit = tr('More storage space', 'Ek depolama alanı');
+  else if (/slot|_bay|air_gate/.test(key)) benefit = tr('+1 delivery lane', '+1 teslimat hattı');
+  else benefit = tr('Hold position to buy', 'Almak için alanda bekle');
+  const extra = Math.round((pad.getUpkeep ? pad.getUpkeep(pad) : pad.upkeep || 0) * BILL_COST_MULT);
+  return { title: trUI(pad.label), benefit, extra, cost: pad.cost };
 }
 
-function resetPadTrailers() {
-  seenPadTrailers.clear();
-  try {
-    CrazySDK.storage.removeItem(PAD_TRAILER_STORAGE_KEY);
-  } catch {}
+function paintPadInfo(info, bought) {
+  const money = n => '$' + n.toLocaleString('en-US');
+  const gap = Math.ceil(info.cost - state.cash);
+  padName.textContent = info.title;
+  padPrice.textContent = (bought ? '✓ −' : '') + money(info.cost);
+  padBenefit.textContent = info.benefit;
+  padBill.textContent = !bought && gap > 0
+    ? guideText('Need ' + money(gap), money(gap) + ' eksik')
+    : info.extra > 0 ? '+' + money(info.extra) + guideText('/bill', '/fatura') : guideText('No upkeep', 'Ek gider yok');
+  padInfo.dataset.mode = bought ? 'bought' : gap > 0 ? 'short' : 'ready';
+  padTrack.style.transform = bought ? 'scaleX(1)' : 'scaleX(0)';
+  padInfo.hidden = false;
 }
 
-loadSeenPadTrailers();
-
-const PAD_TRAILER_CATALOG = {
-  vehicle_upgrade: {
-    tag: 'FLEET UPGRADE TRAILER',
-    title: '🚚 Vehicle Tier Upgrade',
-    badge: 'HIGHER PAYOUT',
-    anim: 'vehicle',
-    desc: 'Upgrades this dock’s courier to the next vehicle class — carrying more parcels per trip at higher speed and payout!',
-    highlights: [
-      '📦 Bigger cargo capacity per delivery run',
-      '💰 Much higher cash earned per shipped parcel',
-      '⚡ Great profit-to-upkeep ratio for early growth',
-    ],
-  },
-  courier_slot: {
-    tag: 'NEW DOCK TRAILER',
-    title: '🚚 Unlock Extra Courier Dock',
-    badge: '+1 DELIVERY LANE',
-    anim: 'courier',
-    desc: 'Opens a brand-new loading dock with its own courier vehicle so you can load and ship multiple deliveries at once!',
-    highlights: [
-      '🚚 Ship more parcels simultaneously with zero waiting',
-      '📈 Raises Fleet Level — boosting Carry Cap, Walk Speed & Lounge',
-      '👷 Unlocks capacity to hire another Warehouse Helper',
-    ],
-  },
-  clerk: {
-    tag: 'RECEPTION STAFF TRAILER',
-    title: '🧑‍💼 Reception Clerk & Counter',
-    badge: 'AUTO CHECK-IN',
-    anim: 'clerk',
-    desc: 'Hires a Receptionist behind the counter to automatically weigh parcels, serve customers, and sweep counter cash straight to your balance!',
-    highlights: [
-      '⚖️ Automatically accepts parcels & calms waiting customers',
-      '💵 Sweeps cash off the counter register straight into your wallet',
-      '⭐ Leveling up boosts counter capacity, scale speed & bonus tips',
-    ],
-  },
-  helper: {
-    tag: 'CREW HIRE TRAILER',
-    title: '👷 Hire Warehouse Helper',
-    badge: 'AUTO LOADING',
-    anim: 'helper',
-    desc: 'Hires an automated Warehouse Helper who picks up parcels from counters and conveyor tables and loads them onto waiting couriers!',
-    highlights: [
-      '📦 Shuttles parcels nonstop while you focus on expanding',
-      '🚚 Hire up to 1 Helper per active Dock (up to 5 total)',
-      '🧾 Watch recurring staff wages on your operating bill',
-    ],
-  },
-  staff_upgrade: {
-    tag: 'CREW TRAINING TRAILER',
-    title: '⚡ Staff Training + Scanners',
-    badge: 'GOLD & MEGA SCAN',
-    anim: 'staff',
-    desc: 'Trains ALL hired Helpers across Domestic & International hubs — boosting speed, carry cap, and equipping handheld Gold & Mega Express Scanners!',
-    highlights: [
-      '🏃 Higher speed & parcel carry cap for every hired Helper',
-      '✨ Staff Lv. 3 unlocks Gold Scanner — staff scan parcels into 1.55× Express!',
-      '💎 Staff Lv. 5 unlocks Mega Scanner — boosts Express parcels to 2.05× value!',
-    ],
-  },
-  conveyor: {
-    tag: 'AUTOMATION TRAILER',
-    title: '⚙️ Automated Conveyor Belt',
-    badge: '+14% CUSTOMERS',
-    anim: 'conveyor',
-    desc: 'Builds a motorized conveyor belt that moves accepted parcels from the Reception Counter straight to your Dock staging tables!',
-    highlights: [
-      '📦 Eliminates long walks between Counter and Docks',
-      '👥 Attracts +14% more customers per active belt branch',
-      '🔌 Adds power upkeep to your recurring operating bill',
-    ],
-  },
-  belt_upgrade: {
-    tag: 'BELT UPGRADE TRAILER',
-    title: '🚀 Conveyor Speed & Capacity',
-    badge: 'FASTER FLOW',
-    anim: 'conveyor_fast',
-    desc: 'Upgrades your Conveyor Belt motors and staging tables so parcels travel faster and never jam during heavy Rush Days!',
-    highlights: [
-      '⚡ Faster parcel transport across all active belt lines',
-      '📦 Larger staging table capacity at every dock output',
-      '🔥 Keeps your hub flowing smoothly during 50% OFF Rush Days',
-    ],
-  },
-  expand_east: {
-    tag: 'EXPANSION TRAILER',
-    title: '🏗️ East Wing Expansion',
-    badge: 'NEW WING',
-    anim: 'expand',
-    desc: 'Expands your cargo warehouse into the East Wing, unlocking room for Docks 4 & 5 and the North Mega Hub expansion!',
-    highlights: [
-      '🚚 Unlocks Docks 4 & 5 for high-volume shipping',
-      '🏢 Opens the path to the North Mega Hub expansion',
-      '🏠 Adds East Wing rent to your operating bill — build cash flow first!',
-    ],
-  },
-  expand_north: {
-    tag: 'MEGA HUB TRAILER',
-    title: '🏢 North Mega Hub Expansion',
-    badge: 'DOUBLE ORDERS',
-    anim: 'expand_mega',
-    desc: 'Expands into the massive North Mega Hub — unlocking double-parcel orders plus space for Robotic Auto-Loaders!',
-    highlights: [
-      '📦 Customers bring double orders for huge revenue surges',
-      '🤖 Unlocks Robotic Dock Auto-Loaders for hands-free loading',
-      '🏠 High Mega Hub rent — make sure your fleet can handle the rush!',
-    ],
-  },
-  auto_loader: {
-    tag: 'ROBOTICS TRAILER',
-    title: '🤖 Robotic Dock Auto-Loaders',
-    badge: 'HANDS-FREE DOCKS',
-    anim: 'autoloader',
-    desc: 'Installs automated dock loaders that transfer parcels directly from Dock staging tables onto waiting couriers with zero manual work!',
-    highlights: [
-      '🤖 Automatically loads waiting vehicles at every connected dock',
-      '⚡ Keeps couriers departing at peak speed nonstop',
-      '🏭 Turns your Domestic Warehouse into a self-running machine',
-    ],
-  },
-  intl_plane_upgrade: {
-    tag: 'AIR FLEET TRAILER',
-    title: '✈️ Cargo Aircraft Upgrade',
-    badge: '2.2× AIR FREIGHT',
-    anim: 'plane',
-    desc: 'Upgrades this Air Gate’s cargo plane to a larger, faster aircraft for massive International Air-Freight shipments!',
-    highlights: [
-      '✈️ Bigger cargo hold per international flight',
-      '💰 Every parcel earns 2.2× Air-Freight payouts',
-      '🛫 Faster runway turnaround between departures',
-    ],
-  },
-  intl_clerk: {
-    tag: 'AIR CUSTOMS TRAILER',
-    title: '🛂 International Customs Clerk',
-    badge: 'AUTO CUSTOMS',
-    anim: 'clerk',
-    desc: 'Hires & upgrades a Customs Receptionist at the Air-Cargo Terminal to clear international parcels automatically and sweep cash!',
-    highlights: [
-      '🛂 Automatically clears international customers at the counter',
-      '📦 Increases Customs Counter capacity by +4 parcels per level',
-      '💵 Adds bonus International Customs tips per cleared box',
-    ],
-  },
-  intl_helper: {
-    tag: 'AIR CREW TRAILER',
-    title: '🧳 International Pallet Helper',
-    badge: 'PALLET CREW',
-    anim: 'intl_helper',
-    desc: 'Hires an Air-Cargo Helper who moves cleared international parcels from the Customs Counter onto wooden pallets for the Forklifts!',
-    highlights: [
-      '📦 Loads parcels directly onto Air Gate wooden pallets',
-      '🚜 Feeds your automated Forklifts nonstop so planes stay full',
-      '⚡ Benefits from Domestic Staff Training speed & carry upgrades',
-    ],
-  },
-  intl_air_gate: {
-    tag: 'AIRPORT GATE TRAILER',
-    title: '✈️ New Air Cargo Gate & Forklift',
-    badge: '+1 PLANE & FORKLIFT',
-    anim: 'air_gate',
-    desc: 'Opens an additional International Air Gate complete with its own Cargo Plane and automated Forklift!',
-    highlights: [
-      '✈️ Adds another 2.2× Air-Freight aircraft to your runway',
-      '🚜 Includes a dedicated Forklift for automatic pallet loading',
-      '🌍 Multiplies your International Terminal income',
-    ],
-  },
-  intl_auto_loader: {
-    tag: 'AIR AUTOMATION TRAILER',
-    title: '🤖 International Auto-Loaders',
-    badge: 'FULL AIR AUTO',
-    anim: 'autoloader',
-    desc: 'Fully automates parcel transfer onto International Pallets so your entire Air-Cargo Terminal runs hands-free!',
-    highlights: [
-      '🤖 Streams cleared parcels directly onto waiting Air Gate pallets',
-      '✈️ Keeps every Cargo Plane departing back-to-back',
-      '👑 Ultimate automation for your Cargo Empire',
-    ],
-  },
-  sea_ship_upgrade: {
-    tag: 'MARITIME FLEET TRAILER',
-    title: '🚢 Cargo Ship Class Upgrade',
-    badge: 'MASSIVE SEA FREIGHT',
-    anim: 'sea_ship',
-    desc: 'Upgrades this Sea Berth’s vessel to a bigger, faster ocean cargo ship — loaded straight from the pier by your Port Forklifts!',
-    highlights: [
-      '📦 Huge container deck capacity (up to 18 boxes per voyage)',
-      '💰 High Sea-Freight payout per shipped parcel',
-      '⚓ Faster voyages across the harbor shipping lanes',
-    ],
-  },
-  sea_ship_slot: {
-    tag: 'NEW SEA BERTH TRAILER',
-    title: '⚓ Unlock Sea Berth & Forklift',
-    badge: '+1 SHIP & FORKLIFT',
-    anim: 'sea_ship',
-    desc: 'Opens a new ocean cargo berth with its own Cargo Ship, Quay Pallet Bay, and dedicated Port Forklift!',
-    highlights: [
-      '🚢 Adds another ocean cargo ship to your harbor fleet',
-      '🚜 Includes an automated Port Forklift driving right onto the pier',
-      '👷 Unlocks capacity to hire another Port Helper (up to 5 total)',
-    ],
-  },
-  sea_clerk: {
-    tag: 'PORT RECEPTION TRAILER',
-    title: '🧑‍💼 Port Clerk & Weigh Desk',
-    badge: 'AUTO PORT CHECK-IN',
-    anim: 'clerk',
-    desc: 'Hires & upgrades a Sea Port Clerk behind the counter to weigh cargo, accept customer parcels, and sweep Port cash straight into your balance!',
-    highlights: [
-      '⚖️ Automatically accepts cargo & calms waiting harbor customers',
-      '💵 Sweeps Port cash straight into your wallet',
-      '⭐ Leveling up (Lv.1→5) boosts counter cap, scale speed & Port tips',
-    ],
-  },
-  sea_helper: {
-    tag: 'PORT CREW TRAILER',
-    title: '👷 Hire Sea Port Helper',
-    badge: 'PALLET LOADING',
-    anim: 'sea_helper',
-    desc: 'Hires a Port Helper who shuttles parcels from counters or conveyor outputs onto Quay Pallet Bays so your Port Forklifts stay loaded!',
-    highlights: [
-      '📦 Feeds Quay Pallet Bays nonstop for your Forklifts',
-      '🚜 Hire up to 1 Port Helper per active Sea Berth (up to 5 total)',
-      '⚡ Trains alongside Port Staff & Forklift upgrades',
-    ],
-  },
-  sea_staff_upgrade: {
-    tag: 'PORT TRAINING TRAILER',
-    title: '⚡ Port Staff + Forklift & Scanners',
-    badge: 'FORKLIFT & SCANNERS',
-    anim: 'staff',
-    desc: 'Trains ALL Port Helpers AND upgrades your Port Forklifts — raising lift capacity (4→8 boxes), speed, plus Gold (Lv.3) & Mega (Lv.5) Scanners!',
-    highlights: [
-      '🚜 Increases Port Forklift lift capacity & pier driving speed',
-      '✨ Lv. 3 unlocks Port Gold Scanner (1.55× Express parcels)',
-      '💎 Lv. 5 unlocks Port Mega Scanner (2.05× Express parcels)',
-    ],
-  },
-  sea_conveyor: {
-    tag: 'PORT AUTOMATION TRAILER',
-    title: '⚙️ Sea Port Conveyor Network',
-    badge: '+14% CUSTOMERS',
-    anim: 'conveyor',
-    desc: 'Builds a motorized maritime conveyor tree delivering parcels from the Port Counter straight to every active Berth lane!',
-    highlights: [
-      '📦 Moves parcels straight behind every Sea Berth Pallet Bay',
-      '👥 Attracts +14% more harbor customers per active branch',
-      '✨ Connects Gold Scanner (Berths 3–4) & Mega Scanner (Berth 5)',
-    ],
-  },
-  sea_belt_upgrade: {
-    tag: 'PORT BELT TRAILER',
-    title: '🚀 Port Conveyor Speed & Cap',
-    badge: 'FASTER HARBOR FLOW',
-    anim: 'conveyor_fast',
-    desc: 'Upgrades Port Conveyor motors, output tables, and Quay Pallet capacities so all 5 Sea Berths stay fully stocked!',
-    highlights: [
-      '⚡ Faster parcel delivery across all active Sea Berth branches',
-      '📦 Larger Berth output & Quay Pallet Bay capacities',
-      '🔥 Keeps your harbor thriving during 50% OFF Rush Days',
-    ],
-  },
-  sea_expand_east: {
-    tag: 'HARBOR EXPANSION TRAILER',
-    title: '🏗️ East Pier Expansion',
-    badge: 'BERTHS 4 & 5',
-    anim: 'expand',
-    desc: 'Extends your Sea Port Quay eastward over the harbor, unlocking space for Berths 4 & 5 and the North Mega Port expansion!',
-    highlights: [
-      '🚢 Unlocks Sea Berths 4 & 5 with dedicated Port Forklifts',
-      '🏢 Opens the path to the North Mega Port expansion',
-      '⚓ Expands harbor seawall & maritime piers',
-    ],
-  },
-  sea_expand_north: {
-    tag: 'MEGA PORT TRAILER',
-    title: '🏢 North Mega Port Expansion',
-    badge: 'DOUBLE ORDERS',
-    anim: 'expand_mega',
-    desc: 'Expands into a massive North Mega Sea Port — unlocking double maritime orders and space for Robotic Port Auto-Loaders!',
-    highlights: [
-      '📦 Harbor customers bring double cargo orders',
-      '🤖 Unlocks Port Auto-Loaders + Turbo Forklifts',
-      '⚓ Adds heavy maritime storage racks',
-    ],
-  },
-  sea_auto_loader: {
-    tag: 'PORT ROBOTICS TRAILER',
-    title: '🤖 Port Auto-Loaders + Turbo Forklifts',
-    badge: 'HANDS-FREE HARBOR',
-    anim: 'sea_ship',
-    desc: 'Installs automated pallet chutes feeding every Quay Pallet Bay AND supercharges all Port Forklifts (+35% speed) to load Cargo Ships nonstop!',
-    highlights: [
-      '🤖 Automatically streams parcels straight onto every Berth Pallet Bay',
-      '🚜 Turbo-charges all 5 Port Forklifts loading Cargo Ships at sea',
-      '👑 Turns your Sea Port into a self-running Maritime Empire',
-    ],
-  },
-  egypt_horse_upgrade: {
-    tag: '🏺 PHARAOH STABLE TRAILER',
-    title: '🐎 Royal Mount & Chariot Upgrade',
-    badge: 'PHARAOH CARAVAN',
-    anim: 'egypt_horse',
-    desc: 'Evolves your Stable Bay mount from Desert Horse to War Stallion, Royal Chariot, and 24K Gold Pharaoh Chariot for massive Nile trade tributes!',
-    highlights: [
-      '🏺 Carries far more ancient relics & treasures per caravan run',
-      '🪙 Dramatically increases gold tribute earned per relic',
-      '🏜️ Gallops faster along the sandstone desert caravan road',
-    ],
-  },
-  egypt_horse_bay: {
-    tag: '🐎 ROYAL CARAVAN TRAILER',
-    title: '🐎 Open New Horse Stable Bay',
-    badge: '+1 CARAVAN LANE',
-    anim: 'egypt_bay',
-    desc: 'Unlocks another carved sandstone Stable Arch with its own Desert Horse so your Pharaoh Temple dispatches multiple relic caravans at once!',
-    highlights: [
-      '🐎 Ship more sacred relics across the Nile simultaneously',
-      '🏺 Links directly to your Sacred Sandstone Conveyor branches',
-      '👑 Upgradeable all the way to the Golden Pharaoh Chariot',
-    ],
-  },
-  egypt_clerk: {
-    tag: '☥ SACRED ALTAR TRAILER',
-    title: '⚖️ Anubis — Keeper of the Scales',
-    badge: "SCALES OF MA'AT",
-    anim: 'egypt_anubis',
-    desc: 'Summons Anubis behind the Sandstone Altar to automatically weigh relics on the Golden Scales of Ma’at, calm waiting citizens, and collect gold tribute!',
-    highlights: [
-      '⚖️ Automatically accepts relics from visiting Ancient Egyptian citizens',
-      '🪙 Sweeps golden tribute straight into the Pharaoh’s treasury',
-      '☥ Leveling Anubis (Lv.1→3) speeds up weighing & protects customer patience',
-    ],
-  },
-  egypt_god: {
-    tag: '⚡ PANTHEON SUMMON TRAILER',
-    title: '⚡ Summon Ancient Egyptian Gods',
-    badge: 'DIVINE CARRIERS',
-    anim: 'egypt_god',
-    desc: 'Summons Seth, Horus, Bastet, and Ra to serve inside your Temple — shuttling sacred relics nonstop from the Altar & Belt onto waiting Desert Horses!',
-    highlights: [
-      '🏛️ Build a Pantheon of 4 Egyptian Deities working side-by-side',
-      '🏺 Loads Desert Horses & Golden Chariots automatically',
-      '☀️ Empower all Gods together with Divine Blessing & Sacred Belt levels',
-    ],
-  },
-  egypt_staff_upgrade: {
-    tag: '☀️ TEMPLE BLESSING TRAILER',
-    title: '⚡ Divine Blessing & Sacred Belt',
-    badge: 'PANTHEON BOOST',
-    anim: 'egypt_blessing',
-    desc: 'Bestows Ra’s solar blessing upon every summoned Egyptian God AND speeds up the Sacred Sandstone Conveyor for unmatched temple throughput!',
-    highlights: [
-      '⚡ Raises sprint speed & relic carry capacity for Seth, Horus, Bastet & Ra',
-      '🏺 Boosts Sacred Conveyor & Golden Ankh Scanner flow speed',
-      '👑 Keeps every Horse Stable Bay continuously stocked with relics',
-    ],
-  },
-  egypt_conveyor: {
-    tag: '🏺 TEMPLE ENGINEERING TRAILER',
-    title: '🏺 Sacred Sandstone Conveyor',
-    badge: 'ANKH SCANNER',
-    anim: 'egypt_conveyor',
-    desc: 'Constructs a gilded sandstone conveyor with a glowing Golden Ankh Scanner that channels accepted relics from the Altar straight toward your Horse Stables!',
-    highlights: [
-      '☥ Golden Ankh Arch blesses standard relics into premium Express treasures',
-      '🏺 Automatically branches out to every unlocked Horse Stable Bay',
-      '☀️ Upgradeable alongside your Egyptian Gods for blazing speed',
-    ],
-  },
-  egypt_auto_loader: {
-    tag: '🦁 SPHINX MAGIC TRAILER',
-    title: '🦁 Guardian Sphinx Auto-Loader',
-    badge: 'DIVINE AUTOMATION',
-    anim: 'egypt_sphinx',
-    desc: 'Awakens the ancient magic of the Golden Sphinx to automatically load sacred relics straight from your temple tables onto every waiting Horse & Chariot!',
-    highlights: [
-      '🦁 Hands-free loading across all 4 Royal Horse Stable Bays',
-      '🐎 Keeps Desert Horses & Pharaoh Chariots galloping nonstop',
-      '👑 Transforms your Ancient Egypt Temple into an eternal golden dynasty',
-    ],
-  },
-  greece_pegasus_upgrade: {
-    tag: '🏛️ OLYMPUS STABLE TRAILER',
-    title: '🪽 Mythic Pegasus & Chariot Upgrade',
-    badge: 'OLYMPUS CARAVAN',
-    anim: 'greece_pegasus',
-    desc: 'Evolves your Marble Stable mount from Winged Colt to Silver Pegasus, Olympic Chariot, and Zeus’s 24K Gold Chariot for legendary 6.0× Mythic payouts!',
-    highlights: [
-      '🏺 Carries far more mythic amphorae & ambrosia relics per flight',
-      '🪙 Massive drachma gold tribute earned per relic delivered',
-      '🪽 Soars faster along the sunlit Mount Olympus Marble Road',
-    ],
-  },
-  greece_pegasus_bay: {
-    tag: '🪽 WINGED CARAVAN TRAILER',
-    title: '🪽 Open New Pegasus Stable Bay',
-    badge: '+1 PEGASUS LANE',
-    anim: 'greece_bay',
-    desc: 'Opens another carved white-marble Stable Arch with its own Winged Colt so Mount Olympus dispatches multiple winged caravans simultaneously!',
-    highlights: [
-      '🪽 Adds another winged mount upgradeable all the way to Zeus Golden Chariot',
-      '🏛️ Connects automatically to your Olympus Marble Conveyor branches',
-      '🪙 Multiplies your Ancient Greece Temple gold tribute per minute',
-    ],
-  },
-  greece_clerk: {
-    tag: '🦉 WISDOM ALTAR TRAILER',
-    title: '🦉 Athena — Goddess of Wisdom',
-    badge: 'AUTO MARBLE ALTAR',
-    anim: 'greece_athena',
-    desc: 'Summons Athena behind the Marble Altar to weigh mythic offerings automatically, calm visiting Greek citizens, and sweep golden drachma straight to your treasury!',
-    highlights: [
-      '⚖️ Automatically accepts ancient amphorae & offerings from citizens',
-      '🪙 Sweeps golden drachma off the Marble Treasury straight into your wallet',
-      '🦉 Leveling Athena (Lv.1→3) speeds up weighing & protects customer patience',
-    ],
-  },
-  greece_god: {
-    tag: '⚡ OLYMPIAN PANTHEON TRAILER',
-    title: '⚡ Summon Olympian Gods',
-    badge: 'OLYMPIAN CREW',
-    anim: 'greece_god',
-    desc: 'Summons Zeus, Poseidon, Hades & Hermes into your Marble Temple — carrying sacred offerings nonstop from the Altar & Belt straight to waiting Pegasi!',
-    highlights: [
-      '🏛️ Unite all 4 Olympian Deities: ⚡ Zeus, 🔱 Poseidon, 🔥 Hades & 🪽 Hermes',
-      '🪽 Automatically loads Winged Pegasi & Olympic Chariots nonstop',
-      '⚡ Empower all Olympians together with Olympus Blessing & Belt upgrades',
-    ],
-  },
-  greece_staff_upgrade: {
-    tag: '⚡ OLYMPUS BLESSING TRAILER',
-    title: '⚡ Olympian Blessing & Marble Belt',
-    badge: 'DIVINE VELOCITY',
-    anim: 'greece_blessing',
-    desc: 'Channels Zeus’s lightning into all summoned Olympian Gods AND accelerates your Olympus Marble Conveyor & Lightning Scanner for blazing temple flow!',
-    highlights: [
-      '⚡ Boosts sprint speed & relic carry cap for Zeus, Poseidon, Hades & Hermes',
-      '🏛️ Speeds up your Marble Conveyor & Golden Lightning Arch throughput',
-      '👑 Keeps every Pegasus Stable Bay continuously loaded',
-    ],
-  },
-  greece_conveyor: {
-    tag: '🏛️ OLYMPUS ENGINEERING TRAILER',
-    title: '🏛️ Olympus Marble Conveyor',
-    badge: 'LIGHTNING SCANNER',
-    anim: 'greece_conveyor',
-    desc: 'Builds a carved marble-and-gold conveyor with a glowing Lightning Arch that carries accepted offerings from Athena’s Altar straight to every Pegasus Stable!',
-    highlights: [
-      '⚡ Golden Lightning Arch blesses standard relics into premium Express treasures',
-      '🏛️ Branches cleanly to all 4 Marble Pegasus Stable Bays',
-      '👑 Upgradeable alongside your Olympian Gods for unstoppable speed',
-    ],
-  },
-  greece_auto_loader: {
-    tag: '⚡ ZEUS AUTOMATION TRAILER',
-    title: '⚡ Olympus Lightning Auto-Loader',
-    badge: 'DIVINE AUTOMATION',
-    anim: 'greece_auto',
-    desc: 'Awakens Mount Olympus’s divine lightning currents to automatically load sacred relics from your marble tables directly onto every waiting Pegasus & Chariot!',
-    highlights: [
-      '⚡ Hands-free divine loading across all 4 Pegasus Stable Bays',
-      '🪽 Keeps Winged Pegasi & Zeus Golden Chariots soaring nonstop',
-      '👑 Crowns Mount Olympus as the ultimate jewel of your Cargo Empire',
-    ],
-  },
-};
-
-function buildPadTrailerAnimHTML(animType) {
-  switch (animType) {
-    case 'vehicle':
-      return `
-        <div class="tr-node">🚲<span>Old</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">📦</span><span class="tr-mover fast delay-2">💵</span></div>
-        <div class="tr-node glow pulse">🚚<span>Upgraded</span></div>`;
-    case 'courier':
-      return `
-        <div class="tr-node">📦<span>Cargo</span></div>
-        <div class="tr-track"><span class="tr-mover">🛵</span><span class="tr-mover delay-1">🚐</span><span class="tr-mover delay-2">💵</span></div>
-        <div class="tr-node glow pulse">🏁<span>New Dock</span></div>`;
-    case 'clerk':
-      return `
-        <div class="tr-node">🧍<span>Queue</span></div>
-        <div class="tr-track"><span class="tr-mover">📦</span><span class="tr-mover delay-1">💵</span><span class="tr-mover delay-2">✨</span></div>
-        <div class="tr-node glow pulse">🧑‍💼<span>Auto Desk</span></div>`;
-    case 'helper':
-      return `
-        <div class="tr-node">📦<span>Counter</span></div>
-        <div class="tr-track"><span class="tr-mover">👷</span><span class="tr-mover delay-1">📦</span><span class="tr-mover delay-2">👷</span></div>
-        <div class="tr-node glow pulse">🚚<span>Couriers</span></div>`;
-    case 'staff':
-      return `
-        <div class="tr-node">👷<span>Crew</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">📦</span><span class="tr-mover fast delay-2">⚡</span></div>
-        <div class="tr-node glow pulse">💪<span>Lv. Up!</span></div>`;
-    case 'conveyor':
-    case 'conveyor_fast':
-      return `
-        <div class="tr-node">⚖️<span>Desk</span></div>
-        <div class="tr-track"><span class="tr-mover ${animType === 'conveyor_fast' ? 'fast' : ''}">📦</span><span class="tr-mover ${animType === 'conveyor_fast' ? 'fast' : ''} delay-1">📦</span><span class="tr-mover ${animType === 'conveyor_fast' ? 'fast' : ''} delay-2">📦</span></div>
-        <div class="tr-node glow pulse">⚙️<span>Docks</span></div>`;
-    case 'scanner':
-    case 'scanner_mega':
-      return `
-        <div class="tr-node">📦<span>Parcel</span></div>
-        <div class="tr-track"><div class="tr-beam"></div><span class="tr-mover">📦</span><span class="tr-mover delay-1">${animType === 'scanner_mega' ? '💎' : '✨'}</span><span class="tr-mover delay-2">💰</span></div>
-        <div class="tr-node glow pulse">${animType === 'scanner_mega' ? '💎' : '✨'}<span>Express</span></div>`;
-    case 'expand':
-    case 'expand_mega':
-      return `
-        <div class="tr-node">🏢<span>Hub</span></div>
-        <div class="tr-track"><span class="tr-mover">🏗️</span><span class="tr-mover delay-1">✨</span><span class="tr-mover delay-2">📦</span></div>
-        <div class="tr-node glow pulse">${animType === 'expand_mega' ? '🏙️' : '🏭'}<span>${animType === 'expand_mega' ? 'Mega Hub' : 'East Wing'}</span></div>`;
-    case 'autoloader':
-      return `
-        <div class="tr-node">⚙️<span>Belt</span></div>
-        <div class="tr-track"><span class="tr-mover fast">🤖</span><span class="tr-mover fast delay-1">📦</span><span class="tr-mover fast delay-2">⚡</span></div>
-        <div class="tr-node glow pulse">🚚<span>Auto-Load</span></div>`;
-    case 'plane':
-    case 'air_gate':
-      return `
-        <div class="tr-node">🚜<span>Forklift</span></div>
-        <div class="tr-track"><span class="tr-mover fast">📦</span><span class="tr-mover fast delay-1">✈️</span><span class="tr-mover fast delay-2">💰</span></div>
-        <div class="tr-node glow pulse">🌍<span>Air Hub</span></div>`;
-    case 'intl_helper':
-      return `
-        <div class="tr-node">🛂<span>Customs</span></div>
-        <div class="tr-track"><span class="tr-mover">🧳</span><span class="tr-mover delay-1">📦</span><span class="tr-mover delay-2">🚜</span></div>
-        <div class="tr-node glow pulse">✈️<span>Pallets</span></div>`;
-    case 'sea_ship':
-      return `
-        <div class="tr-node">🚜<span>Forklift</span></div>
-        <div class="tr-track"><span class="tr-mover fast">📦</span><span class="tr-mover fast delay-1">🚢</span><span class="tr-mover fast delay-2">💰</span></div>
-        <div class="tr-node glow pulse">⚓<span>Sea Port</span></div>`;
-    case 'sea_helper':
-      return `
-        <div class="tr-node">📦<span>Port Desk</span></div>
-        <div class="tr-track"><span class="tr-mover">👷</span><span class="tr-mover delay-1">📦</span><span class="tr-mover delay-2">🚜</span></div>
-        <div class="tr-node glow pulse">🚢<span>Pallets</span></div>`;
-    case 'egypt_horse':
-      return `
-        <div class="tr-node">🐎<span>Desert Horse</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">👑<span>Chariot</span></div>`;
-    case 'egypt_bay':
-      return `
-        <div class="tr-node">🏺<span>Relics</span></div>
-        <div class="tr-track"><span class="tr-mover">🐎</span><span class="tr-mover delay-1">🏺</span><span class="tr-mover delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">🏛️<span>New Stable</span></div>`;
-    case 'egypt_anubis':
-      return `
-        <div class="tr-node">🏺<span>Pilgrims</span></div>
-        <div class="tr-track"><span class="tr-mover">⚖️</span><span class="tr-mover delay-1">🏺</span><span class="tr-mover delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">☥<span>Anubis</span></div>`;
-    case 'egypt_god':
-      return `
-        <div class="tr-node">⚖️<span>Altar</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">🦅</span></div>
-        <div class="tr-node glow pulse">🐎<span>Caravan</span></div>`;
-    case 'egypt_blessing':
-      return `
-        <div class="tr-node">⚡<span>Gods</span></div>
-        <div class="tr-track"><span class="tr-mover fast">☀️</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">✨</span></div>
-        <div class="tr-node glow pulse">👑<span>Divine Lv.</span></div>`;
-    case 'egypt_conveyor':
-      return `
-        <div class="tr-node">⚖️<span>Altar</span></div>
-        <div class="tr-track"><div class="tr-beam"></div><span class="tr-mover">🏺</span><span class="tr-mover delay-1">☥</span><span class="tr-mover delay-2">✨</span></div>
-        <div class="tr-node glow pulse">🐎<span>Stables</span></div>`;
-    case 'egypt_sphinx':
-      return `
-        <div class="tr-node">🏺<span>Belt</span></div>
-        <div class="tr-track"><span class="tr-mover fast">🦁</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">✨</span></div>
-        <div class="tr-node glow pulse">👑<span>Auto-Load</span></div>`;
-    case 'greece_pegasus':
-      return `
-        <div class="tr-node">🐎<span>Winged Colt</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">🪽<span>Pegasus</span></div>`;
-    case 'greece_bay':
-      return `
-        <div class="tr-node">🏺<span>Offerings</span></div>
-        <div class="tr-track"><span class="tr-mover">🪽</span><span class="tr-mover delay-1">🏺</span><span class="tr-mover delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">🏛️<span>New Bay</span></div>`;
-    case 'greece_athena':
-      return `
-        <div class="tr-node">🏛️<span>Citizens</span></div>
-        <div class="tr-track"><span class="tr-mover">⚖️</span><span class="tr-mover delay-1">🏺</span><span class="tr-mover delay-2">🪙</span></div>
-        <div class="tr-node glow pulse">🦉<span>Athena</span></div>`;
-    case 'greece_god':
-      return `
-        <div class="tr-node">⚖️<span>Altar</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🔱</span><span class="tr-mover fast delay-2">🪽</span></div>
-        <div class="tr-node glow pulse">🏛️<span>Olympians</span></div>`;
-    case 'greece_blessing':
-      return `
-        <div class="tr-node">⚡<span>Gods</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">✨</span></div>
-        <div class="tr-node glow pulse">👑<span>Olympus Lv.</span></div>`;
-    case 'greece_conveyor':
-      return `
-        <div class="tr-node">⚖️<span>Altar</span></div>
-        <div class="tr-track"><div class="tr-beam"></div><span class="tr-mover">🏺</span><span class="tr-mover delay-1">⚡</span><span class="tr-mover delay-2">✨</span></div>
-        <div class="tr-node glow pulse">🪽<span>Stables</span></div>`;
-    case 'greece_auto':
-      return `
-        <div class="tr-node">🏛️<span>Belt</span></div>
-        <div class="tr-track"><span class="tr-mover fast">⚡</span><span class="tr-mover fast delay-1">🏺</span><span class="tr-mover fast delay-2">🪽</span></div>
-        <div class="tr-node glow pulse">👑<span>Auto-Load</span></div>`;
-    default:
-      return `
-        <div class="tr-node">📦<span>Cargo</span></div>
-        <div class="tr-track"><span class="tr-mover">⚡</span><span class="tr-mover delay-1">✨</span><span class="tr-mover delay-2">💵</span></div>
-        <div class="tr-node glow pulse">🚀<span>Upgrade</span></div>`;
+function updatePadInfo(pad, dt) {
+  if (receiptTime > 0) {
+    receiptTime = pad ? 0 : Math.max(0, receiptTime - dt);
+    if (receiptTime) return;
+    padInfo.hidden = true;
   }
-}
-
-function getPadTrailerKey(pad) {
-  if (pad.trailerKey) return pad.trailerKey;
-  return `pad_${String(pad.label || 'upgrade').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-}
-
-function maybeShowPadTrailer(pad) {
-  if (!pad || state.trailerPaused || state.paused || state.adActive || state.bankrupt || !padTrailerModal || isAnyOverlayModalOpen()) return false;
-  const key = getPadTrailerKey(pad);
-  if (seenPadTrailers.has(key)) return false;
-
-  seenPadTrailers.add(key);
-  saveSeenPadTrailers();
-
-  const base = PAD_TRAILER_CATALOG[key] || {
-    tag: 'UPGRADE TRAILER',
-    title: `⚡ ${pad.label || 'Facility Upgrade'}`,
-    badge: 'UPGRADE',
-    anim: 'default',
-    desc: `Stand on this floor button with enough cash to unlock ${pad.label || 'this upgrade'} and expand your cargo operation!`,
-    highlights: [
-      '🚀 Permanently upgrades your Cargo Empire',
-      '⏱️ Hold on the glowing pad to charge & purchase',
-    ],
-  };
-  const dyn = typeof pad.getTrailerMeta === 'function' ? (pad.getTrailerMeta(pad) || {}) : {};
-  const info = { ...base, ...dyn };
-
-  const accent = pad.color || '#38bdf8';
-  const isGreeceTrailer = key.startsWith('greece_') || state.activeShop === 'greece';
-  const isEgyptTrailer = !isGreeceTrailer && (key.startsWith('egypt_') || state.activeShop === 'egypt');
-  if (trailerCardEl) {
-    trailerCardEl.style.setProperty('--trailer-accent', isGreeceTrailer ? '#3A86FF' : isEgyptTrailer ? '#FFBE0B' : '#FFE600');
-    trailerCardEl.classList.toggle('egypt-theme', isEgyptTrailer);
-    trailerCardEl.classList.toggle('greece-theme', isGreeceTrailer);
+  if (previewPad !== pad) {
+    previewPad = pad;
+    previewAge = 0;
+    previewKey = '';
+    padInfo.hidden = true;
   }
-  if (trailerTagEl) setText(trailerTagEl, info.tag || 'UPGRADE TRAILER');
-  if (trailerBadgeFloatEl) setText(trailerBadgeFloatEl, info.badge || 'UPGRADE');
-  if (trailerAnimEl) setHTML(trailerAnimEl, buildPadTrailerAnimHTML(info.anim));
-  if (trailerTitleEl) setText(trailerTitleEl, info.title);
-  if (trailerDescEl) setText(trailerDescEl, info.desc);
-
-  if (trailerHighlightsEl) {
-    trailerHighlightsEl.innerHTML = '';
-    (info.highlights || []).forEach((line) => {
-      const row = document.createElement('div');
-      row.className = 'trailer-hl';
-      row.textContent = trUI(line);
-      trailerHighlightsEl.appendChild(row);
-    });
+  if (!pad) return;
+  previewAge += dt;
+  if (previewAge < 0.14) return;
+  const key = [pad.label, pad.cost, Math.max(0, Math.ceil(pad.cost - state.cash)), userSettings.lang, pad.getUpkeep?.(pad)].join('|');
+  if (key !== previewKey) {
+    previewKey = key;
+    paintPadInfo(padSummary(pad), false);
   }
-
-  if (trailerStatsEl) {
-    const canAfford = state.cash >= pad.cost;
-    const missing = Math.max(0, Math.ceil(pad.cost - state.cash));
-    const rawUpkeepVal = typeof pad.getUpkeep === 'function' ? pad.getUpkeep(pad) : (pad.upkeep || 0);
-    const upkeepVal = rawUpkeepVal > 0 ? Math.round(rawUpkeepVal * BILL_COST_MULT) : 0;
-
-    trailerStatsEl.innerHTML = '';
-    const costChip = document.createElement('div');
-    costChip.className = `trailer-stat-chip ${canAfford ? 'cost-ok' : 'cost-short'}`;
-    costChip.textContent = trUI(
-      canAfford
-        ? `💰 Cost: $${pad.cost.toLocaleString('en-US')} (Ready!)`
-        : `💰 Cost: $${pad.cost.toLocaleString('en-US')} (Need $${missing.toLocaleString('en-US')})`
-    );
-    trailerStatsEl.appendChild(costChip);
-
-    const upkeepChip = document.createElement('div');
-    upkeepChip.className = `trailer-stat-chip ${upkeepVal > 0 ? 'upkeep' : 'upkeep-free'}`;
-    upkeepChip.textContent = trUI(
-      upkeepVal > 0
-        ? `🧾 Recurring Bill: +$${upkeepVal.toLocaleString('en-US')}/cycle`
-        : `✅ No Extra Recurring Bill`
-    );
-    trailerStatsEl.appendChild(upkeepChip);
-  }
-
-  state.trailerPaused = true;
-  trailerOpenedAt = performance.now();
-  setExtrasDrawerOpen(false);
-  clearHeldInputs();
-  padTrailerModal.style.display = 'flex';
-  forceRenderStaticFrame = true;
-  syncGameplayState();
-  playTone(587, 0.09, 'triangle', 0.11);
-  triggerHaptic('tick');
-  return true;
+  const progress = 'scaleX(' + pad.charge + ')';
+  if (padTrack.style.transform !== progress) padTrack.style.transform = progress;
 }
 
-function skipPadTrailer(fromKeyboard = false) {
-  if (!state.trailerPaused) return;
-  if (fromKeyboard && performance.now() - trailerOpenedAt < 220) return;
-  state.trailerPaused = false;
-  if (padTrailerModal) padTrailerModal.style.display = 'none';
-  clearHeldInputs();
-  clock.getDelta(); // Discard elapsed paused time so no simulation jump occurs on resume
-  syncGameplayState();
-  playTone(784, 0.08, 'triangle', 0.09);
+function startShot(x, z, zoom, belt = null) {
+  if (IS_SELFTEST || _isRestoringSave || reducedMotion.matches) return;
+  if (purchaseShot?.belt) purchaseShot.belt.scale.y = 1;
+  purchaseShot = { x, z, zoom, belt, age: 0, duration: zoom < 0 ? 2.4 : 2 };
 }
 
-if (btnTrailerSkip) btnTrailerSkip.addEventListener('click', () => skipPadTrailer(false));
-if (btnTrailerClose) btnTrailerClose.addEventListener('click', () => skipPadTrailer(false));
+function celebratePad(pad, info) {
+  previewPad = null;
+  previewKey = '';
+  if (tutDone) {
+    paintPadInfo(info, true);
+    receiptTime = 1.85;
+  }
+  if (reducedMotion.matches) return;
+  // Only purchases use the particle pool. Regular actions stay particle-free.
+  for (let i = 0; i < 7 && burstParticles.length < 7; i++) {
+    const a = i * Math.PI * 2 / 7;
+    const mat = getBurstMat('#ffd94a');
+    const mesh = BURST_MESH_POOL.pop() || new THREE.Mesh(PARTICLE_GEO, mat);
+    mesh.material = mat;
+    mesh.position.set(pad.x, 0.6, pad.z);
+    mesh.scale.setScalar(0.85);
+    scene.add(mesh);
+    burstParticles.push({mesh, life: 0.72, vx: Math.cos(a)*1.8, vz: Math.sin(a)*1.8, vy: 4 + i%3 * 0.4});
+  }
+  const key = pad.trailerKey || '';
+  if (key === 'vehicle_upgrade') {
+    const dock = couriers.find(c => Math.abs(c.homeX + 1.55 - pad.x) < 0.1);
+    if (dock) startShot(dock.homeX, dock.homeZ, 0.085);
+  } else if (key === 'clerk') {
+    if (state.clerkLevel === 1) clerkArrival = 0.95;
+    startShot(dropCounter.x, RECEPTION_ZONE.z, 0.08);
+  } else if (key.endsWith('conveyor')) {
+    const belt = key === 'conveyor' ? beltMesh : key === 'sea_conveyor' ? seaBeltMesh :
+      key === 'egypt_conveyor' ? egyptBeltMesh : greeceBeltMesh;
+    startShot(pad.x, belt.position.z, 0.07, belt);
+  } else if (key.includes('expand_')) startShot(pad.x, pad.z - 2, -0.11);
+  else if (/slot|_bay|air_gate|_upgrade|_clerk/.test(key)) startShot(pad.x, pad.z, 0.05);
+}
+
+// Blend the existing camera back into normal tracking as soon as the player moves.
+function updatePurchaseShot(dt) {
+  const shot = purchaseShot;
+  if (!shot) return 0;
+  shot.age += dt;
+  if (shot.belt) {
+    const k = Math.min(1, shot.age / 0.52);
+    shot.belt.scale.y = 1 - (1 - k) ** 3;
+  }
+  if (shot.age >= shot.duration || reducedMotion.matches || Math.abs(player.position.x - shot.x) > 10) {
+    if (shot.belt) shot.belt.scale.y = 1;
+    purchaseShot = null;
+    return 0;
+  }
+  if (playerIsMoving) shot.duration = Math.min(shot.duration, shot.age + 0.35);
+  return Math.min(1, shot.age / 0.55, (shot.duration - shot.age) / 0.65);
+}
 
 // =====================================================================
 // SOUND TOGGLE, PAUSE MENU & SETTINGS (CrazyGames QA Compliant)
@@ -25902,7 +25364,7 @@ function toggleUserMute() {
 }
 
 function setPaused(paused) {
-  if (state.bankrupt || state.adActive || state.trailerPaused) return;
+  if (state.bankrupt || state.adActive) return;
   state.paused = Boolean(paused);
   if (state.paused) {
     clearHeldInputs();
@@ -25981,20 +25443,16 @@ if (btnSettingGfx) {
 }
 if (btnSettingTutorial) {
   btnSettingTutorial.addEventListener('click', () => {
+    guideReview = tutDone || guideReview;
     tutDone = false;
-    tutStepIdx = 0;
-    tutTipTimer = 0;
+    if (guideReview) tutStepIdx = 0;
+    guideIdle = 0;
     tutTipBanner = null;
-    tutCompleteBannerTimer = 0;
     _lastTutRenderKey = '';
-    if (btnTutSkip) {
-      btnTutSkip.style.display = 'inline-block';
-      setText(btnTutSkip, 'Skip');
-    }
-    try { CrazySDK.storage.removeItem(TUTORIAL_STORAGE_KEY); } catch {}
-    if (typeof resetPadTrailers === 'function') resetPadTrailers();
+    hideTutorialArrows();
+    setTutGlow([]);
     setPaused(false);
-    showSysToast('🧭 Tutorial & Upgrade Trailers restarted!', 2200);
+    updateTutorial(0);
   });
 }
 if (btnSettingNewRun) {
@@ -26182,6 +25640,13 @@ if (!IS_LOCAL_HOST) {
     dbgApplyBtn.addEventListener('click', () => {
       saveDebugConfig(debugConfig);
       location.reload();
+    });
+  }
+  for (const button of document.querySelectorAll('#dbg-level button[data-level]')) {
+    button.addEventListener('click', () => {
+      debugLevelBonus += Number(button.dataset.level);
+      syncLevelBasedPlayerStats(true);
+      updateHUD();
     });
   }
   if (dbgCashBtn) {
@@ -27300,7 +26765,7 @@ function finishOfflineModalClose() {
   if (_pendingDailyModalAfterOffline && canClaimDailyToday() && !state.bankrupt) {
     _pendingDailyModalAfterOffline = false;
     setTimeout(() => {
-      if (!state.bankrupt && !state.paused && !state.trailerPaused && !state.adActive && canClaimDailyToday()) {
+      if (!state.bankrupt && !state.paused && !state.adActive && canClaimDailyToday()) {
         renderDailyModal();
         if (dailyModal) dailyModal.style.display = 'flex';
       }
@@ -27333,6 +26798,7 @@ function collectOfflineEarnings(mult = 1) {
 }
 
 function checkOfflineEarningsReturn(reason = 'startup') {
+  if (isEarlyOnboardingActive()) return false;
   if (state.bankrupt || state.adActive) return false;
   if (offlineModal && offlineModal.style.display === 'flex') return false;
   const hasProgress = state.shippedCount > 0 || state.purchaseLog.length > 0 || state.intlUnlocked || state.seaUnlocked || state.egyptUnlocked || state.greeceUnlocked;
@@ -27519,6 +26985,7 @@ function openContractsModal() {
   endJoystick();
   setExtrasDrawerOpen(false);
   renderContractsModal();
+  firstVisitHint(contractsModal, 'Check the target and time limit before accepting a contract.', 'Sözleşmeyi kabul etmeden önce hedefe ve süreye bak.');
   if (contractsModal) contractsModal.style.display = 'flex';
 }
 if (btnContracts) btnContracts.addEventListener('click', openContractsModal);
@@ -27843,6 +27310,10 @@ function saveEmpireProgress(force = false) {
 
   const snap = {
     v: 1,
+    guide: {
+      version: 1, done: tutDone || guideReview, rewarded: guideRewarded, step: Math.min(lastGuideStep, tutStepIdx),
+      ...(isEarlyOnboardingActive() ? { carry: state.carry.slice(), counter: dropCounter.items.slice(), loaded: couriers[0].boxes.slice() } : {}),
+    },
     cash: Math.round(state.cash),
     wasInDebt: Boolean(state.wasInDebt),
     debtTimer: Math.round(state.debtTimer * 10) / 10,
@@ -28059,7 +27530,7 @@ function restoreEmpireProgress() {
       GREECE_CASH_DESK.amount = snap.greeceDeskCash;
       syncGreeceCashDeskVisuals();
     }
-    if (state.purchaseLog.length > 0 || state.shippedCount > 0) {
+    if (!restoreGuide(snap.guide) && (state.purchaseLog.length > 0 || state.shippedCount > 0)) {
       tutDone = true;
       hideTutorialArrows();
       setTutGlow([]);
@@ -28137,7 +27608,6 @@ function hydrateFromCloudStorage() {
       if (tutCardEl) tutCardEl.style.display = 'none';
     }
   } catch {}
-  if (typeof loadSeenPadTrailers === 'function') loadSeenPadTrailers();
 
   // Returning player: wait briefly for AdMob/ATT/UMP init so 2x Offline [AD] is ready & doesn't overlap with system prompts!
   const dailyDue = Boolean(dailyState.lastClaimDate && canClaimDailyToday() && !state.bankrupt);
@@ -28150,11 +27620,11 @@ function hydrateFromCloudStorage() {
     if (CrazySDK.isNative && typeof CrazySDK.waitForAdsReady === 'function') {
       await CrazySDK.waitForAdsReady(2400);
     }
-    if (state.bankrupt || state.paused || state.trailerPaused || state.adActive) return;
+    if (state.bankrupt || state.paused || state.adActive) return;
     const showedOffline = checkOfflineEarningsReturn('startup');
     if (showedOffline) {
       if (dailyDue) _pendingDailyModalAfterOffline = true;
-    } else if (dailyDue && canClaimDailyToday()) {
+    } else if (!isEarlyOnboardingActive() && dailyDue && canClaimDailyToday()) {
       renderDailyModal();
       if (dailyModal) dailyModal.style.display = 'flex';
     }
@@ -28248,7 +27718,7 @@ function getPlayerIdleRatio() {
 }
 
 function updatePlayerIdleTracker(dt, rawDt) {
-  if (state.bankrupt || state.paused || state.adActive || state.trailerPaused) return;
+  if (state.bankrupt || state.paused || state.adActive) return;
   const t = _playerIdleTracker;
 
   // Player is considered actively engaged when moving, carrying parcels, or actively repairing a chore
@@ -28515,6 +27985,7 @@ function onMiniEventParcelShipped(count) {
 }
 
 function updateMiniEvents(dt, rawDt) {
+  if (isEarlyOnboardingActive()) return;
   if (state.bankrupt || state.paused || state.adActive) return;
 
   if (!_activeMiniEvent) {

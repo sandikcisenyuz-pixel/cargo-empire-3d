@@ -110,8 +110,7 @@
     #franchise-modal,
     #promo-modal,
     #wheel-modal,
-    #bankrupt-modal,
-    #pad-trailer-modal {
+    #bankrupt-modal {
       background-color: rgba(17, 17, 17, 0.76);
       background-image: radial-gradient(rgba(255, 253, 245, 0.12) 1px, transparent 1px);
       background-size: 12px 12px;
@@ -2181,6 +2180,18 @@
       font-size: 12px;
       box-shadow: var(--nb-sh-lg);
     }
+    #dbg-level {
+      display:flex; align-items:center; gap:5px; padding:6px;
+      background:var(--nb-yellow); color:var(--nb-ink); border:var(--nb-b-sm);
+      border-radius:var(--nb-r-md); font:900 12px var(--nb-mono);
+    }
+    #dbg-level output { flex:1; text-align:center; }
+    #dbg-level button {
+      min-width:43px; min-height:33px; border:var(--nb-b-sm); border-radius:var(--nb-r-sm);
+      background:var(--nb-paper); color:var(--nb-ink); font:inherit; cursor:pointer;
+      box-shadow:var(--nb-sh-xs);
+    }
+    #dbg-level button:active {transform:translate(2px,2px); box-shadow:none}
     .dbg-header {
       display: flex;
       justify-content: space-between;
@@ -2659,371 +2670,48 @@
       flex-wrap: wrap;
     }
 
-    /* === UPGRADE PAD TRAILER OVERLAY === */
-    #pad-trailer-modal {
-      position: fixed;
-      inset: 0;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 65;
-      padding: calc(12px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal));
+    /* Read-only upgrade hint, outside the touch controls. */
+    #pad-info, #tutorial-card.auto-tip {
+      --accent:var(--nb-yellow);
+      width:min(254px, calc(100vw - 28px));
+      bottom:calc(80px + var(--sab));
+      overflow:hidden; padding:0; pointer-events:none;
+      background:var(--nb-paper); color:var(--nb-ink);
+      border:var(--nb-b-sm); border-radius:var(--nb-r-md);
+      box-shadow:var(--nb-sh-sm);
+      font:700 12px/1.2 var(--nb-font);
+      font-variant-numeric:tabular-nums; -webkit-text-size-adjust:100%;
     }
-    .trailer-card {
-      background: var(--nb-dark);
-      border: var(--nb-b-lg);
-      border-color: var(--nb-ink);
-      border-radius: var(--nb-r-lg);
-      padding: 24px 18px 18px;
-      max-width: 470px;
-      width: 94%;
-      max-height: calc(92vh - var(--sat) - var(--sab));
-      overflow-y: auto;
-      overflow-x: hidden;
-      -webkit-overflow-scrolling: touch;
-      touch-action: pan-y;
-      position: relative;
-      color: var(--nb-paper);
-      box-shadow: 8px 8px 0 #000000;
-      animation: trailerPopIn 0.2s ease-out;
+    #pad-info {position:fixed; z-index:35; left:50%; transform:translateX(-50%)}
+    #pad-info[hidden] {display:none}
+    #pad-info[data-mode="short"] {--accent:var(--nb-red)}
+    #pad-info[data-mode="bought"] {--accent:var(--nb-green)}
+    #pad-info div {display:flex; align-items:center; justify-content:space-between; white-space:nowrap}
+    #pad-info div:first-child {
+      background:var(--accent); border-bottom:var(--nb-b-sm);
+      font-weight:900; text-transform:uppercase;
     }
-    .trailer-card::before {
-      content: '';
-      display: block;
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 10px;
-      background: var(--trailer-accent, var(--nb-cyan));
-      border-bottom: var(--nb-b);
+    #pad-name, #pad-price {padding:3px 7px; font-weight:900}
+    #pad-name, #pad-benefit {overflow:hidden; text-overflow:ellipsis}
+    #pad-price {
+      flex:none; background:var(--nb-ink); color:var(--nb-paper);
+      font-family:var(--nb-mono); line-height:1.2;
     }
-    .trailer-card.egypt-theme::before { background: var(--nb-egypt); }
-    .trailer-card.egypt-theme .trailer-pill {
-      background: var(--nb-egypt);
-      color: var(--nb-ink);
+    #pad-info div + div {padding:4px 7px 6px; gap:5px; font-size:11px}
+    #pad-bill {flex:none; font-weight:900}
+    #pad-info[data-mode="short"] #pad-bill {background:var(--nb-red-soft)}
+    #pad-track {
+      position:absolute; inset:auto 0 0; height:4px; border-top:1px solid var(--nb-ink);
+      background:var(--nb-green); transform-origin:left;
     }
-    .trailer-card.egypt-theme .trailer-stage {
-      background: #2A1D08;
-      border-color: var(--nb-egypt);
+    @media (max-width:480px), (max-height:500px) {
+      #pad-info, #tutorial-card.auto-tip {
+        width:min(232px, calc(100vw - 28px)); bottom:calc(64px + var(--sab));
+      }
     }
-    .trailer-card.egypt-theme .tr-node.glow {
-      border-color: var(--nb-egypt);
-      background: #3F2C0D;
+    @media (max-height:500px) and (orientation:landscape) {
+      #pad-info, #tutorial-card.auto-tip {bottom:calc(9px + var(--sab))}
     }
-    .trailer-card.egypt-theme .tr-track {
-      background: #1B1204;
-      border-color: var(--nb-egypt);
-    }
-    .trailer-card.egypt-theme .tr-badge-float {
-      background: var(--nb-egypt);
-      color: var(--nb-ink);
-    }
-    .trailer-card.egypt-theme .trailer-title {
-      color: var(--nb-egypt);
-    }
-    .trailer-card.greece-theme::before { background: var(--nb-greece); }
-    .trailer-card.greece-theme .trailer-pill {
-      background: var(--nb-greece);
-      color: var(--nb-white);
-    }
-    .trailer-card.greece-theme .trailer-stage {
-      background: #102347;
-      border-color: var(--nb-yellow);
-    }
-    .trailer-card.greece-theme .tr-node.glow {
-      border-color: var(--nb-yellow);
-      background: #1D3B73;
-    }
-    .trailer-card.greece-theme .tr-track {
-      background: #0B1830;
-      border-color: var(--nb-yellow);
-    }
-    .trailer-card.greece-theme .tr-badge-float {
-      background: var(--nb-greece);
-      color: var(--nb-white);
-    }
-    .trailer-card.greece-theme .trailer-title {
-      color: var(--nb-yellow);
-    }
-    @keyframes trailerPopIn {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .trailer-top-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 10px;
-      padding-right: 36px;
-    }
-    .trailer-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-family: var(--nb-mono);
-      font-size: 10.5px;
-      font-weight: 900;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      padding: 4px 10px;
-      border-radius: var(--nb-r-xs);
-      background: var(--nb-yellow);
-      border: var(--nb-b-sm);
-      color: var(--nb-ink);
-      box-shadow: 2px 2px 0 #000000;
-    }
-    .trailer-rec-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 2px;
-      background: var(--nb-red);
-      border: 1.5px solid var(--nb-ink);
-      animation: trailerBlink 0.9s steps(2, end) infinite;
-    }
-    @keyframes trailerBlink {
-      from { opacity: 0.25; }
-      to { opacity: 1; }
-    }
-    .trailer-paused-tag {
-      font-family: var(--nb-mono);
-      font-size: 10px;
-      font-weight: 900;
-      text-transform: uppercase;
-      color: var(--nb-paper);
-      background: var(--nb-dark-elev);
-      border: 2px solid #52525B;
-      padding: 3px 8px;
-      border-radius: var(--nb-r-xs);
-      white-space: nowrap;
-    }
-    .trailer-stage {
-      position: relative;
-      height: 118px;
-      border-radius: var(--nb-r-md);
-      background: #09090B;
-      border: 3px solid var(--trailer-accent, var(--nb-cyan));
-      overflow: hidden;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 4px 4px 0 #000000;
-    }
-    .trailer-stage-grid {
-      position: absolute;
-      inset: 0;
-      background-image: linear-gradient(rgba(255,253,245,0.08) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,253,245,0.08) 1px, transparent 1px);
-      background-size: 20px 20px;
-    }
-    .trailer-anim {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      padding: 0 18px;
-    }
-    .tr-node {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
-      font-size: 32px;
-      line-height: 1;
-    }
-    .tr-node span {
-      font-family: var(--nb-mono);
-      font-size: 9.5px;
-      font-weight: 900;
-      color: var(--nb-paper);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .tr-node.pulse { animation: trPulse 1.3s ease-in-out infinite; }
-    .tr-node.glow {
-      padding: 8px 12px;
-      border-radius: var(--nb-r-sm);
-      background: var(--nb-dark-elev);
-      border: 2px solid var(--trailer-accent, var(--nb-cyan));
-      box-shadow: 3px 3px 0 #000000;
-    }
-    .tr-track {
-      position: relative;
-      flex: 1;
-      max-width: 170px;
-      height: 36px;
-      border-radius: var(--nb-r-sm);
-      background: var(--nb-dark-elev);
-      border: 2px dashed var(--nb-yellow);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-    }
-    .tr-mover {
-      position: absolute;
-      left: -26px;
-      font-size: 22px;
-      line-height: 1;
-      animation: trSlideRight 2.1s linear infinite;
-    }
-    .tr-mover.delay-1 { animation-delay: 0.7s; }
-    .tr-mover.delay-2 { animation-delay: 1.4s; }
-    .tr-mover.fast { animation-duration: 1.25s; }
-    .tr-beam {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      bottom: 0;
-      width: 6px;
-      transform: translateX(-50%);
-      background: var(--nb-yellow);
-      animation: trBeamPulse 0.7s steps(2, end) infinite alternate;
-    }
-    .tr-badge-float {
-      position: absolute;
-      top: 8px;
-      right: 10px;
-      z-index: 3;
-      background: var(--nb-green);
-      border: var(--nb-b-sm);
-      color: var(--nb-ink);
-      font-family: var(--nb-mono);
-      font-size: 10.5px;
-      font-weight: 900;
-      padding: 2px 8px;
-      border-radius: var(--nb-r-xs);
-      box-shadow: 2px 2px 0 #000000;
-      animation: trFloatUpDown 1.4s ease-in-out infinite alternate;
-    }
-    .trailer-progress-bar {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      height: 6px;
-      background: #27272A;
-      border-top: 2px solid var(--nb-ink);
-      z-index: 4;
-    }
-    .trailer-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--nb-yellow);
-      animation: trProgressLoop 4.2s linear infinite;
-    }
-    @keyframes trSlideRight {
-      0% { left: -26px; opacity: 0; }
-      12% { opacity: 1; }
-      88% { opacity: 1; }
-      100% { left: calc(100% + 4px); opacity: 0; }
-    }
-    @keyframes trPulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.08); }
-    }
-    @keyframes trBeamPulse {
-      from { opacity: 0.45; }
-      to { opacity: 1; }
-    }
-    @keyframes trFloatUpDown {
-      from { transform: translateY(0); }
-      to { transform: translateY(-4px); }
-    }
-    @keyframes trProgressLoop {
-      from { width: 0%; }
-      to { width: 100%; }
-    }
-    .trailer-title {
-      margin: 0 0 5px;
-      font-size: 20px;
-      font-weight: 900;
-      text-transform: uppercase;
-      letter-spacing: -0.02em;
-      color: var(--nb-yellow);
-      line-height: 1.2;
-    }
-    .trailer-desc {
-      margin: 0 0 11px;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--nb-paper);
-      line-height: 1.45;
-    }
-    .trailer-highlights {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-bottom: 12px;
-      background: var(--nb-dark-elev);
-      border: 2px solid #52525B;
-      border-radius: var(--nb-r-md);
-      padding: 9px 11px;
-    }
-    .trailer-hl {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--nb-paper);
-      display: flex;
-      align-items: flex-start;
-      gap: 7px;
-      line-height: 1.32;
-    }
-    .trailer-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 14px;
-    }
-    .trailer-stat-chip {
-      flex: 1;
-      min-width: 120px;
-      background: var(--nb-paper);
-      border: var(--nb-b-sm);
-      border-radius: var(--nb-r-sm);
-      padding: 6px 10px;
-      font-family: var(--nb-mono);
-      font-size: 11px;
-      font-weight: 900;
-      color: var(--nb-ink);
-      text-align: center;
-      box-shadow: 2px 2px 0 #000000;
-    }
-    .trailer-stat-chip.cost-ok { background: var(--nb-green); color: var(--nb-ink); }
-    .trailer-stat-chip.cost-short { background: var(--nb-yellow); color: var(--nb-ink); }
-    .trailer-stat-chip.upkeep { background: var(--nb-orange); color: var(--nb-ink); }
-    .trailer-stat-chip.upkeep-free { background: var(--nb-cyan); color: var(--nb-ink); }
-    .trailer-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .trailer-hint {
-      font-family: var(--nb-mono);
-      font-size: 10.5px;
-      font-weight: 700;
-      color: #D4D4D8;
-    }
-    #btn-trailer-skip {
-      background: var(--nb-green);
-      border: var(--nb-b);
-      border-radius: var(--nb-r-sm);
-      padding: 10px 22px;
-      color: var(--nb-ink);
-      font-weight: 900;
-      font-size: 13.5px;
-      text-transform: uppercase;
-      cursor: pointer;
-      white-space: nowrap;
-      box-shadow: 4px 4px 0 #000000;
-      transition: transform 0.08s ease, box-shadow 0.08s ease;
-    }
-    #btn-trailer-skip:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 #000000; }
-    #btn-trailer-skip:active { transform: translate(3px, 3px); box-shadow: 0 0 0 #000000; }
 
     /* === SUSTAINABILITY SYSTEMS: SET BONUSES, DYNAMIC MINI-EVENTS & FRANCHISE === */
     #skin-sets-box {
@@ -3472,13 +3160,6 @@
       .rescue-perk { font-size: 9.5px; padding: 2px 6px; }
       #btn-bailout-ad.golden-btn { font-size: 13px; padding: 8px 12px; }
       .promo-card { padding: 22px 16px 16px; }
-      .trailer-card { padding: 20px 14px 14px; }
-      .trailer-stage { height: 92px; margin-bottom: 9px; }
-      .trailer-title { font-size: 17px; }
-      .trailer-desc { font-size: 12px; margin-bottom: 8px; }
-      .trailer-highlights { padding: 7px 9px; margin-bottom: 9px; gap: 4px; }
-      .trailer-hl { font-size: 11px; }
-      #btn-trailer-skip { padding: 8px 16px; font-size: 13px; }
     }
     /* Portrait Phones (e.g. 390x844): 2-row HUD grid so Hub & Ads NEVER clip off-screen! */
     @media (max-width: 680px) {
@@ -3716,6 +3397,42 @@
       border-width: 2px;
       box-shadow: var(--nb-sh-xs);
     }
+    /* First shift: keep the walking area clear and the next action readable. */
+    body.first-shift :is(#controls-hint, #btn-extras-menu, #brand-stars, #festival-pill, #shop-tabs, .ad-buttons) { display:none !important; }
+    #tutorial-card { width:min(430px, calc(100% - 24px)); box-sizing:border-box; }
+    #tutorial-card #tut-title { font-size:clamp(12px,1.6vw,14px); line-height:1.15; }
+    #tutorial-card #tut-desc { font-size:clamp(11px,1.4vw,13px); line-height:1.3; max-height:none; }
+    #tutorial-card .tut-prog { height:6px; }
+    #tutorial-card #tut-prog-fill { background:#28ca81; transition:width .24s ease; }
+    #tutorial-card .tut-step-badge { padding:4px 6px; }
+    #tutorial-card #btn-tut-skip { min-height:34px; padding:5px 8px; }
+    #tutorial-card.guide-final #btn-tut-skip { background:#52e89a; }
+    #tutorial-card.guide-final { border-color:#12623d; background:#edfff3; }
+    #tutorial-card.guide-move .tut-step-badge::before, #tutorial-card.guide-idle .tut-step-badge::before {
+      content:""; display:block; margin:1px auto 5px; width:10px; height:10px;
+      background:#222739; border:2px solid white; border-radius:50%; box-shadow:0 0 0 2px #222739;
+      animation:guide-drag 1.65s ease-in-out infinite;
+    }
+    #tutorial-card.guide-pop .tut-step-badge { animation:guide-bounce .35s ease-out; }
+    @keyframes guide-drag { 0%,100% {transform:translateX(-5px)} 50% {transform:translateX(5px)} }
+    @keyframes guide-bounce { 40% {transform:scale(1.16); background:#52e89a} }
+    @media(max-width:520px) {
+      #tutorial-card {bottom:calc(48px + var(--sab)); max-width:390px; padding:7px; gap:7px;}
+      #tutorial-card #btn-tut-skip {max-width:74px;}
+    }
+    @media(prefers-reduced-motion:reduce) {
+      #tutorial-card .tut-step-badge, #tutorial-card .tut-step-badge::before {animation:none !important;}
+    }
+    #tutorial-card.auto-tip {padding:0; gap:0; width:min(246px, calc(100vw - 28px))}
+    #tutorial-card.auto-tip .tut-step-badge, #tutorial-card.auto-tip .tut-prog {display:none}
+    #tutorial-card.auto-tip .tut-body {gap:0}
+    #tutorial-card.auto-tip #tut-title {
+      background:var(--nb-cyan); border-bottom:var(--nb-b-sm);
+      font-size:11px; padding:4px 7px;
+    }
+    #tutorial-card.auto-tip #tut-desc {
+      font-size:11px; color:var(--nb-ink); padding:4px 7px; margin:0;
+    }
   </style>
 </head>
 <body>
@@ -3840,7 +3557,7 @@
 
       <div class="extras-section-lbl">✨ Mythic Temples (Special Realms)</div>
       <button id="btn-mythic-menu" class="ad-btn mythic-menu-btn">
-        <span>🏛️ Mythic Realms (Egypt &amp; Greece)</span> <span id="mythic-menu-badge">[OPEN]</span>
+        <span>🏛️ Mythic Realms</span> <span id="mythic-menu-badge">[OPEN]</span>
       </button>
 
       <button id="btn-ad-speed" class="ad-btn cg-ad-only">
@@ -4195,30 +3912,11 @@
     </div>
   </div>
 
-  <div id="pad-trailer-modal" role="dialog" aria-modal="true" aria-labelledby="trailer-title">
-    <div id="trailer-card" class="trailer-card">
-      <button id="btn-trailer-close" class="wheel-close" title="Skip Trailer">✕</button>
-      <div class="trailer-top-row">
-        <span class="trailer-pill"><span class="trailer-rec-dot"></span><span id="trailer-tag">UPGRADE TRAILER</span></span>
-        <span class="trailer-paused-tag">⏸️ Game Paused</span>
-      </div>
-      <div id="trailer-stage" class="trailer-stage">
-        <div class="trailer-stage-grid"></div>
-        <div id="trailer-badge-float" class="tr-badge-float">+BOOST</div>
-        <div id="trailer-anim" class="trailer-anim"></div>
-        <div class="trailer-progress-bar"><div class="trailer-progress-fill"></div></div>
-      </div>
-      <h2 id="trailer-title" class="trailer-title">Upgrade Preview</h2>
-      <p id="trailer-desc" class="trailer-desc"></p>
-      <div id="trailer-highlights" class="trailer-highlights"></div>
-      <div id="trailer-stats" class="trailer-stats"></div>
-      <div class="trailer-actions">
-        <span class="trailer-hint desktop-only">Press <b>Space</b> or <b>Esc</b> to continue</span>
-        <span class="trailer-hint mobile-only">Tap <b>Skip Trailer</b> to resume</span>
-        <button id="btn-trailer-skip">⏭️ Skip Trailer</button>
-      </div>
-    </div>
-  </div>
+  <aside id="pad-info" hidden role="status" aria-atomic="true">
+    <div><strong id="pad-name"></strong><b id="pad-price"></b></div>
+    <div><span id="pad-benefit"></span><span id="pad-bill"></span></div>
+    <i id="pad-track"></i>
+  </aside>
 
   <div id="pause-modal">
     <div class="promo-card accent-blue" style="max-width:410px; text-align:center;">
@@ -4264,6 +3962,12 @@
     <div class="dbg-header">
       <span>🧪 Debug Inspector (Serialized)</span>
       <button id="dbg-close" class="dbg-close-btn">✕</button>
+    </div>
+    <div id="dbg-level" role="group" aria-label="Fleet level" title="Extra levels reset on reload">
+      <output id="dbg-level-value">Lv. 1</output>
+      <button type="button" data-level="1">+1</button>
+      <button type="button" data-level="5">+5</button>
+      <button type="button" data-level="10">+10</button>
     </div>
     <div id="dbg-tex-palette" style="background:#f8fafc; border:2px solid #111; border-radius:6px; padding:7px 9px; margin-bottom:8px; display:flex; flex-direction:column; gap:6px;">
       <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:900; color:#111;">
@@ -4322,10 +4026,10 @@
   </div>
 
   <div id="tutorial-card">
-    <span id="tut-badge" class="tut-step-badge">1 / 5</span>
-    <div class="tut-body">
-      <div id="tut-title">📦 Accept Customer Cargo</div>
-      <div id="tut-desc">Walk behind the Reception Counter (WASD / Drag) to accept your first parcel.</div>
+    <span id="tut-badge" class="tut-step-badge">1 / 8</span>
+    <div class="tut-body" aria-live="polite" aria-atomic="true">
+      <div id="tut-title">Take your first steps</div>
+      <div id="tut-desc">Drag to walk, or use WASD / arrow keys.</div>
       <div class="tut-prog"><div id="tut-prog-fill"></div></div>
     </div>
     <button id="btn-tut-skip">Skip</button>
