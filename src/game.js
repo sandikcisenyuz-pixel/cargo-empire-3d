@@ -24765,7 +24765,6 @@ function guideTask() {
   const tr = guideText;
   let target = null, action = '', note = '';
   const goal = (key, x, z) => { action = key; target = guidePoint.set(x, 0, z); };
-  if (guideReview) return { target, action:'review', note };
   if (tutStepIdx === 0 || tutStepIdx === 1) {
     goal('accept', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
     if (tutStepIdx === 1 && player.position.distanceToSquared(target) < 1.15 ** 2)
@@ -24775,6 +24774,10 @@ function guideTask() {
   else if (tutStepIdx === 4) {
     goal('cash', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
     if (!CASH_DESK.amount) note = tr('Courier en route. Wait behind the counter for payment.', 'Kurye yolda. Ödemeyi almak için tezgâhın arkasında bekle.');
+  } else if (guideReview) {
+    // Replay points to the original location even after the upgrade is purchased.
+    if (pad) goal('buy', pad.x, pad.z);
+    else if (tutStepIdx === 5) goal('buy', courier.homeX + 1.55, 2.25);
   } else if (pad) {
     const gap = Math.ceil(pad.cost - state.cash);
     if (gap <= 0 || tutStepIdx >= 7) {
@@ -24808,6 +24811,7 @@ function guideTask() {
       }
     }
   }
+  if (guideReview) return { target, action: 'review', note: '' };
   return { target, action, note };
 }
 
@@ -25752,41 +25756,63 @@ if (IS_SELFTEST) {
   panel.style.cssText = 'position:fixed;left:8px;bottom:40px;z-index:99;background:rgba(0,0,0,0.85);color:#fff;font:12px monospace;padding:8px;max-width:560px;white-space:pre-wrap;';
   document.body.appendChild(panel);
   const log = (s) => (panel.textContent += s + '\n');
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const check = (name, ok, info) => log(`${ok ? 'PASS' : 'FAIL'} | ${name} | ${info}`);
-  const errors = [];
-  window.addEventListener('error', (e) => errors.push(e.message));
+  // Run synchronously in simulation time, independent of device frame rate.
+  function advance(seconds) {
+    const dt = 1 / 30;
+    for (let i = 0; i < Math.round(seconds * 30); i++) {
+      elapsed += dt;
+      updateBills(dt);
+      updatePlayer(dt);
+      updatePads(dt);
+      updateDomesticShop(dt);
+      updateCashFlights(dt);
+      updateBoxFlights(dt);
+    }
+  }
+  function check(name, ok, info = '') {
+    log((ok ? 'PASS' : 'FAIL') + ' | ' + name + ' | ' + info);
+    if (!ok) throw new Error(name);
+  }
+  function visit(pad) {
+    if (!pad?.active) throw new Error('Missing active purchase pad');
+    player.position.set(-8, 0, 3);
+    advance(0.3);
+    player.position.set(pad.x, 0, pad.z);
+    advance(1.5);
+  }
 
-  (async () => {
+  setTimeout(() => {
+    try {
+      runChecks();
+    } catch (error) {
+      log('FAIL | Stopped: ' + error.message);
+      console.error(error);
+    } finally {
+      log('SELFTEST DONE');
+    }
+  }, 500);
+
+  function runChecks() {
     log('SELFTEST RUNNING...');
-    await sleep(500);
     state.cash = 5000;
     state.billTimer = 9999;
-
-    player.position.set(-0.2, 0, -3.2);
-    await sleep(600);
-    check('Conveyor bought', state.conveyorUnlocked, `unlocked=${state.conveyorUnlocked}`);
-    player.position.set(0, 0, 2.5);
-    await sleep(300);
-
-    player.position.set(-5.0, 0, -5.6);
-    await sleep(600);
-    check('Clerk hired', state.clerkUnlocked && !!clerkNPC, `clerk=${state.clerkUnlocked}`);
-    check('Clerk upgradeable', state.clerkLevel === 1 && pads.some((p) => p.active && p.label === 'CLERK LV.2'), `lv=${state.clerkLevel}`);
-    player.position.set(0, 0, 2.5);
-    await sleep(300);
-
-    player.position.set(-1.5, 0, -7.6);
-    await sleep(600);
-    check('Helper hired', !!helperNPC, `helper=${!!helperNPC}`);
+    visit(clerkUpgradePad);
+    check('Clerk hired', state.clerkUnlocked && !!clerkNPC);
+    check('Single purchase while standing', state.clerkLevel === 1 && clerkUpgradePad.active);
+    visit(conveyorBuildPad);
+    check('Conveyor bought', state.conveyorUnlocked);
+    syncLevelBasedPlayerStats(false);
+    check('Level 3 carry capacity', calcFleetLevel() === 3 && state.maxCarry === 6);
+    visit(helperUpgradePad);
+    check('Helper hired', state.helperUnlocked && !!helperNPC);
     player.position.set(-8, 0, 3);
-    await sleep(300);
+    advance(0.3);
 
     const cashBefore = state.cash;
     let helperNearCounter = 0, helperNearStaging = 0, samples = 0, stagingMax = 0, beltMax = 0;
     const statesSeen = new Set();
     for (let i = 0; i < 48; i++) {
-      await sleep(500);
+      advance(0.5);
       samples++;
       const hp = helperNPC.position;
       if (Math.hypot(hp.x - dropCounter.x, hp.z - (dropCounter.z + 1.5)) < 1) helperNearCounter++;
@@ -25803,53 +25829,25 @@ if (IS_SELFTEST) {
     check('Couriers deliver', statesSeen.has('outbound') && statesSeen.has('inbound'), `states=${[...statesSeen].join(',')}`);
     check('Cash increases from deliveries', state.cash > cashBefore, `${cashBefore} -> ${state.cash}`);
 
-    const carryBefore = state.maxCarry;
-    player.position.set(-13.2, 0, -6.8);
-    await sleep(1500);
-    check('Repeatable pad buys only once while standing', state.maxCarry === carryBefore + 2, `${carryBefore} -> ${state.maxCarry}`);
+    const courier = couriers[0];
+    for (let tier = 1; tier < VEHICLE_TIERS.length; tier++) {
+      visit(courier.upgradePad);
+      check('One upgrade per entry', courier.tier === tier, 'tier=' + courier.tier);
+    }
+    check('Max vehicle pad clears', !courier.upgradePad);
+    const nextBay = () => pads.find(p => p.active && p.trailerKey === 'courier_slot' && p.x === DOCK_XS[couriers.length]);
+    visit(nextBay());
+    check('2nd courier added', couriers.length === 2);
+    check('3rd courier pad appears', !!nextBay());
     player.position.set(-8, 0, 3);
-    await sleep(300);
-    player.position.set(-13.2, 0, -6.8);
-    await sleep(500);
-    check('Re-enter pad buys again', state.maxCarry === carryBefore + 4, `now=${state.maxCarry}`);
-    player.position.set(-8, 0, 3);
-    await sleep(300);
-
-    const tierBefore = couriers[0].tier;
-    player.position.set(2, 0, 1.15);
-    await sleep(1500);
-    check('Vehicle upgrade +1 only', couriers[0].tier === tierBefore + 1, `${tierBefore} -> ${couriers[0].tier}`);
-    player.position.set(-8, 0, 3);
-    await sleep(300);
-    player.position.set(2, 0, 1.15);
-    await sleep(500);
-    player.position.set(-8, 0, 3);
-    await sleep(300);
-    player.position.set(2, 0, 1.15);
-    await sleep(500);
-    check('Truck max level & pad clears', couriers[0].tier === 3 && !couriers[0].upgradePad, `tier=${couriers[0].tier}, pad=${!!couriers[0].upgradePad}`);
-    player.position.set(-8, 0, 3);
-    await sleep(300);
-
-    player.position.set(6, 0, 4.0);
-    await sleep(600);
-    check('2nd courier added', couriers.length === 2, `couriers=${couriers.length}`);
-    const has3rdPad = pads.some((p) => p.active && p.label === '3RD COURIER');
-    check('3rd courier pad appears', has3rdPad, `${has3rdPad}`);
-    player.position.set(-8, 0, 3);
-
     state.billTimer = 0.1;
-    await sleep(500);
-    const billShown = state.pendingBill > 0 && billBanner.style.display === 'flex';
-    check('Bill appears', billShown, `pending=${state.pendingBill}`);
-    const cashPreBill = state.cash;
+    advance(0.5);
     const due = state.pendingBill;
-    await sleep((BILL_GRACE + 0.5) * 1000);
-    check('Bill auto-charged', state.pendingBill === 0 && state.cash <= cashPreBill - due + 500, `due=${due}, cash ${cashPreBill} -> ${state.cash}`);
-
-    check('No runtime errors', errors.length === 0, errors.join(' ; ') || 'none');
-    log('SELFTEST DONE');
-  })();
+    check('Bill appears', due > 0 && billBanner.style.display === 'flex');
+    const paidBefore = state.totalBillsPaid;
+    advance(BILL_GRACE + 0.5);
+    check('Bill auto-charged', state.pendingBill === 0 && state.totalBillsPaid === paidBefore + due);
+  }
 }
 
 // Showcase / Maxed-out test mode (starts with widest & fully upgraded facility + 5 dock-matched outputs + upgradeable Waiting Area & Patience pads!)
