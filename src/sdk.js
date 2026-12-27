@@ -56,7 +56,7 @@ export const CrazySDK = {
       return;
     }
     try {
-      navigator?.vibrate?.(6);
+      if (navigator?.userActivation?.hasBeenActive !== false) navigator?.vibrate?.(6);
     } catch {}
   },
 
@@ -67,8 +67,10 @@ export const CrazySDK = {
       return;
     }
     try {
-      const ms = style === 'heavy' ? 18 : style === 'medium' ? 12 : 8;
-      navigator?.vibrate?.(ms);
+      if (navigator?.userActivation?.hasBeenActive !== false) {
+        const ms = style === 'heavy' ? 18 : style === 'medium' ? 12 : 8;
+        navigator?.vibrate?.(ms);
+      }
     } catch {}
   },
 
@@ -79,9 +81,11 @@ export const CrazySDK = {
       return;
     }
     try {
-      if (type === 'error') navigator?.vibrate?.([14, 35, 18]);
-      else if (type === 'warning') navigator?.vibrate?.([10, 30, 10]);
-      else navigator?.vibrate?.([8, 25, 12]);
+      if (navigator?.userActivation?.hasBeenActive !== false) {
+        if (type === 'error') navigator?.vibrate?.([14, 35, 18]);
+        else if (type === 'warning') navigator?.vibrate?.([10, 30, 10]);
+        else navigator?.vibrate?.([8, 25, 12]);
+      }
     } catch {}
   },
 
@@ -92,7 +96,9 @@ export const CrazySDK = {
       return;
     }
     try {
-      navigator?.vibrate?.(Math.max(6, Math.min(60, Math.round(Number(duration) || 18))));
+      if (navigator?.userActivation?.hasBeenActive !== false) {
+        navigator?.vibrate?.(Math.max(6, Math.min(60, Math.round(Number(duration) || 18))));
+      }
     } catch {}
   },
 

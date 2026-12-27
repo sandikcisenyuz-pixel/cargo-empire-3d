@@ -58,20 +58,48 @@ const loadBarFillEl = document.getElementById('load-bar-fill');
 const loadingStatusEl = document.getElementById('loading-status');
 const sysToastEl = document.getElementById('sys-toast');
 let sysToastTimer = null;
+let _sysToastOnClick = null;
 
 function setLoadingProgress(pct, msg) {
   if (loadBarFillEl) loadBarFillEl.style.width = `${Math.min(100, Math.max(0, pct))}%`;
   if (loadingStatusEl && msg) loadingStatusEl.textContent = msg;
 }
 
-function showSysToast(msg, duration = 3500) {
+if (sysToastEl) {
+  sysToastEl.addEventListener('click', () => {
+    const fn = _sysToastOnClick;
+    _sysToastOnClick = null;
+    sysToastEl.classList.remove('clickable');
+    sysToastEl.style.display = 'none';
+    if (sysToastTimer) {
+      clearTimeout(sysToastTimer);
+      sysToastTimer = null;
+    }
+    if (typeof fn === 'function') fn();
+  });
+}
+
+function showSysToast(msg, duration = 2800, onClick = null) {
   if (!sysToastEl) return;
+  if (typeof achToastEl !== 'undefined' && achToastEl) {
+    achToastEl.style.display = 'none';
+  }
+  _sysToastOnClick = typeof onClick === 'function' ? onClick : null;
+  sysToastEl.classList.toggle('clickable', Boolean(_sysToastOnClick));
   sysToastEl.textContent = typeof trUI === 'function' ? trUI(msg) : msg;
   sysToastEl.style.display = 'block';
+  const isCompact = IS_NATIVE_CAPACITOR || window.innerWidth <= 960 || window.innerHeight <= 540;
+  const effectiveDuration = _sysToastOnClick
+    ? duration
+    : isCompact && duration > 2600 && duration < 7000
+      ? 2600
+      : duration;
   if (sysToastTimer) clearTimeout(sysToastTimer);
   sysToastTimer = setTimeout(() => {
     sysToastEl.style.display = 'none';
-  }, duration);
+    sysToastEl.classList.remove('clickable');
+    _sysToastOnClick = null;
+  }, effectiveDuration);
 }
 
 setLoadingProgress(40, 'Building 3D Cargo Hub...');
@@ -118,8 +146,27 @@ const I18N_TR_EXACT = {
   '📣 Ads': '📣 Reklam',
   '☰ Hub': '☰ Menü',
   'Pause': 'Duraklat',
+  '⏸ Pause': '⏸ Duraklat',
   'Sound': 'Ses',
+  '🔊 Sound': '🔊 Ses',
   'Muted': 'Sessiz',
+  '🔇 Muted': '🔇 Sessiz',
+  '[ON]': '[AÇIK]',
+  '[OFF]': '[KAPALI]',
+  '[MUTED]': '[SESSİZ]',
+  'SEA PORT →': 'DENİZ LİMANI →',
+  '← AIR CARGO': '← HAVA KARGO',
+  '✈️ New Map Available! Open Hub Menu to unlock Intl. Air Cargo!': '✈️ Yeni Harita Açılabilir! Hava Kargo Üssü için Menüye gir!',
+  '✈️ Intl. Air Cargo ready to unlock! Tap to open!': '✈️ Hava Kargo Üssü açılabilir! Açmak için dokun!',
+  '🚢 New Map Available! Open Hub Menu to unlock Sea Port!': '🚢 Yeni Harita Açılabilir! Deniz Limanı için Menüye gir!',
+  '🚢 Sea Port ready to unlock! Tap to open!': '🚢 Deniz Limanı açılabilir! Açmak için dokun!',
+  '🏜️ New Map Available! Open Hub Menu to unlock Ancient Egypt!': '🏜️ Yeni Harita Açılabilir! Antik Mısır için Menüye gir!',
+  '🏜️ Ancient Egypt ready to unlock! Tap to open!': '🏜️ Antik Mısır açılabilir! Açmak için dokun!',
+  '🏛️ New Map Available! Open Hub Menu to unlock Mount Olympus!': '🏛️ Yeni Harita Açılabilir! Olimpos için Menüye gir!',
+  '🏛️ Mount Olympus ready to unlock! Tap to open!': '🏛️ Olimpos Tapınağı açılabilir! Açmak için dokun!',
+  'Unlock more hubs (+1h each) to grow your offline vault cap!': 'Çevrimdışı kasa süresini uzatmak için yeni haritalar aç (+1s)!',
+  '🌟 Max Imperial Vault unlocked across all 5 hubs!': '🌟 5 haritada maksimum çevrimdışı kasa süresi açıldı!',
+  '🔓 Unlock more hubs (+1h each) to grow your vault cap!': '🔓 Kasa süresini uzatmak için yeni haritalar aç (+1s)!',
   '🏢 Domestic': '🏢 Ana Şube',
   '✈️ Intl. Cargo': '✈️ Hava Kargo',
   '✈️ Intl. Cargo [UNLOCK!]': '✈️ Hava Kargo [AÇ!]',
@@ -1279,6 +1326,8 @@ const I18N_TR_PATTERNS = [
   [/^🔒 Unlock Sea Port & Reach Fleet Lv\. 42 First$/, '🔒 Önce Deniz Limanını Aç & Filo Sv. 42\'ye Ulaş'],
   [/^🔒 Unlock Ancient Egypt & Reach Fleet Lv\. 50 First$/, '🔒 Önce Antik Mısır\'ı Aç & Filo Sv. 50\'ye Ulaş'],
   [/^🔒 Unlock Intl\. Cargo or Fleet Lv\. 34 First$/, '🔒 Önce Hava Kargo veya Filo Sv. 34\'e Ulaş'],
+  [/^🧾 Bill: (-\$\d[\d,]*) \((\d+s)\)$/, '🧾 Fatura: $1 ($2)'],
+  [/^🏆 (.+) \(\+(\$[\d,]+)\) — Tap!$/, (_, title, reward) => `🏆 ${trUI(title)} (+${reward}) — Dokun!`],
   [/^⚡ Performance graphics enabled$/, '⚡ Performans grafikleri etkinleştirildi'],
   [/^✨ High graphics enabled$/, '✨ Yüksek grafikler etkinleştirildi'],
   [/^🧭 Tutorial & Upgrade Trailers restarted!$/, '🧭 Eğitim ve yükseltme tanıtımları sıfırlandı!'],
@@ -1977,7 +2026,7 @@ const SPEED_AD_DURATION = 45;
 const WHEEL_FREE_COOLDOWN = 180;
 const INTL_UNLOCK_COST = 15000;
 const SEA_UNLOCK_COST = 35000;
-const SEA_OX = 140.0;
+const SEA_OX = 90.0;
 const SEA_EXTRA_BERTH_RENT = 85;
 const EGYPT_UNLOCK_COST = 75000;
 const EGYPT_OX = 280.0;
@@ -2296,6 +2345,7 @@ var state = {
   greeceConveyorLevel: 0,
   greeceAutoLoaderUnlocked: false,
   activeShop: 'domestic',
+  mapUnlockNotified: {},
   wheelCooldown: 0,
   wheelSpinning: false,
   achievementsUnlocked: [],
@@ -3099,6 +3149,82 @@ function renderIntlModal() {
   }
 }
 
+function checkNewMapUnlockNotifications(canUnlockIntl, canUnlockSea, canUnlockEgypt, canUnlockGreece) {
+  if (_isRestoringSave || _bootLoading || elapsed < 2.5 || state.bankrupt || state.paused || state.adActive) return;
+  if (!state.mapUnlockNotified || typeof state.mapUnlockNotified !== 'object') {
+    state.mapUnlockNotified = {};
+  }
+  const checks = [
+    {
+      key: 'intl',
+      unlocked: state.intlUnlocked,
+      milestone: canUnlockIntl,
+      affordable: canUnlockIntl && state.cash >= INTL_UNLOCK_COST,
+      milestoneMsg: '✈️ New Map Available! Open Hub Menu to unlock Intl. Air Cargo!',
+      readyMsg: '✈️ Intl. Air Cargo ready to unlock! Tap to open!',
+      openFn: () => {
+        if (typeof renderIntlModal === 'function') renderIntlModal();
+        if (intlModal) intlModal.style.display = 'flex';
+      },
+    },
+    {
+      key: 'sea',
+      unlocked: state.seaUnlocked,
+      milestone: canUnlockSea,
+      affordable: canUnlockSea && state.cash >= SEA_UNLOCK_COST,
+      milestoneMsg: '🚢 New Map Available! Open Hub Menu to unlock Sea Port!',
+      readyMsg: '🚢 Sea Port ready to unlock! Tap to open!',
+      openFn: () => {
+        if (typeof renderSeaModal === 'function') renderSeaModal();
+        if (seaModal) seaModal.style.display = 'flex';
+      },
+    },
+    {
+      key: 'egypt',
+      unlocked: state.egyptUnlocked,
+      milestone: canUnlockEgypt,
+      affordable: canUnlockEgypt && state.cash >= EGYPT_UNLOCK_COST,
+      milestoneMsg: '🏜️ New Map Available! Open Hub Menu to unlock Ancient Egypt!',
+      readyMsg: '🏜️ Ancient Egypt ready to unlock! Tap to open!',
+      openFn: () => {
+        if (typeof renderEgyptModal === 'function') renderEgyptModal();
+        if (egyptModal) egyptModal.style.display = 'flex';
+      },
+    },
+    {
+      key: 'greece',
+      unlocked: state.greeceUnlocked,
+      milestone: canUnlockGreece,
+      affordable: canUnlockGreece && state.cash >= GREECE_UNLOCK_COST,
+      milestoneMsg: '🏛️ New Map Available! Open Hub Menu to unlock Mount Olympus!',
+      readyMsg: '🏛️ Mount Olympus ready to unlock! Tap to open!',
+      openFn: () => {
+        if (typeof renderGreeceModal === 'function') renderGreeceModal();
+        if (greeceModal) greeceModal.style.display = 'flex';
+      },
+    },
+  ];
+  for (let i = 0; i < checks.length; i++) {
+    const ch = checks[i];
+    if (ch.unlocked || !ch.milestone) continue;
+    const prevStage = state.mapUnlockNotified[ch.key] || 0; // 0: none, 1: milestone, 2: affordable
+    if (ch.affordable && prevStage < 2) {
+      state.mapUnlockNotified[ch.key] = 2;
+      showSysToast(ch.readyMsg, 4600, ch.openFn);
+      playTone(880, 0.14, 'triangle', 0.1);
+      triggerHaptic('success');
+      return;
+    }
+    if (!ch.affordable && prevStage < 1) {
+      state.mapUnlockNotified[ch.key] = 1;
+      showSysToast(ch.milestoneMsg, 4200, ch.openFn);
+      playTone(784, 0.12, 'triangle', 0.09);
+      triggerHaptic('light');
+      return;
+    }
+  }
+}
+
 let _lastPromoTickKey = '';
 function updateHUD() {
   const lvNow = calcFleetLevel();
@@ -3173,6 +3299,8 @@ function updateHUD() {
   const canUnlockSea = isSeaMilestoneReady();
   const canUnlockEgypt = isEgyptMilestoneReady();
   const canUnlockGreece = isGreeceMilestoneReady();
+  checkNewMapUnlockNotifications(canUnlockIntl, canUnlockSea, canUnlockEgypt, canUnlockGreece);
+  document.body.classList.toggle('has-active-event', Boolean(_activeMiniEvent || _activeSprintContract));
   if (shopTabsEl) shopTabsEl.style.display = 'none';
   if (btnMythicTop) btnMythicTop.style.display = 'none';
   if (btnDomesticMenu && domesticMenuBadgeEl) {
@@ -3285,7 +3413,7 @@ function updateHUD() {
       } else if (fCount > 0) {
         setText(franchiseMenuBadgeEl, `[F#${fCount + 1} • ${getFranchiseRevenueMult().toFixed(2)}×]`);
       } else {
-        setText(franchiseMenuBadgeEl, `[🔒 LV.${lvNow}/25]`);
+        setText(franchiseMenuBadgeEl, `[🔒 LV.${lvNow}/${FRANCHISE_REQ_FLEET_LV}]`);
       }
     }
     if (notifCount > 0 && !isEarlyOnboardingActive()) {
@@ -3408,7 +3536,13 @@ function updateHUD() {
   }
 
   if (state.pendingBill > 0) {
-    setText(billText, `🧾 Operating Expenses Due: -$${state.pendingBill} (auto-pay in ${Math.ceil(state.billGraceTimer)}s)`);
+    const compactBill = IS_NATIVE_CAPACITOR || window.innerWidth <= 960 || window.innerHeight <= 540;
+    setText(
+      billText,
+      compactBill
+        ? `🧾 Bill: -$${state.pendingBill.toLocaleString('en-US')} (${Math.ceil(state.billGraceTimer)}s)`
+        : `🧾 Operating Expenses Due: -$${state.pendingBill.toLocaleString('en-US')} (auto-pay in ${Math.ceil(state.billGraceTimer)}s)`
+    );
     if (billBreakdownEl && state.pendingBreakdown) {
       const b = state.pendingBreakdown;
       setText(
@@ -3547,12 +3681,24 @@ createCloud(12, 11.5, -23, 1.45);
 createCloud(24, 10.5, -20, 1.2);
 createCloud(-24, 10, -18, 1.15);
 
+function getShopIdAtX(wx) {
+  if (wx >= GREECE_OX - 35) return 'greece';
+  if (wx >= EGYPT_OX - 35) return 'egypt';
+  if (wx >= SEA_OX - 25) return 'sea';
+  if (wx >= 23.5) return 'intl';
+  return 'domestic';
+}
+
+function isInActiveShopAtX(wx) {
+  if (typeof state === 'undefined') return true;
+  return getShopIdAtX(wx) === state.activeShop;
+}
+
 function isShopVisibleAtX(wx) {
   if (typeof state === 'undefined') return true;
   if (wx >= GREECE_OX - 35) return state.activeShop === 'greece';
   if (wx >= EGYPT_OX - 35) return state.activeShop === 'egypt';
-  if (wx >= SEA_OX - 40) return state.activeShop === 'sea';
-  return state.activeShop === 'domestic' || state.activeShop === 'intl';
+  return state.activeShop === 'domestic' || state.activeShop === 'intl' || state.activeShop === 'sea';
 }
 
 const _floatVec = new THREE.Vector3();
@@ -4578,14 +4724,14 @@ function updateBursts(dt) {
 // =====================================================================
 // ENVIRONMENT (Dynamic LEGO-brick Warehouse, Grass, Road, Docks, Racks)
 // =====================================================================
-// Surrounding studded green LEGO grass baseplate (wide enough for Domestic + Adjacent Intl Plot!)
-const grassTex = createStudTextures('#22c55e', '#4ade80', 150, 90);
+// Surrounding studded green LEGO grass baseplate (Domestic + Adjacent Intl Plot, ends cleanly at Sea Port seawall x = 69.4!)
+const grassTex = createStudTextures('#22c55e', '#4ade80', 124, 90);
 const grass = new THREE.Mesh(
-  new THREE.PlaneGeometry(165, 95),
+  new THREE.PlaneGeometry(136, 95),
   new THREE.MeshLambertMaterial({ map: grassTex.map })
 );
 grass.rotation.x = -Math.PI / 2;
-grass.position.set(16, -0.05, -4);
+grass.position.set(1.4, -0.05, -4);
 grass.receiveShadow = true;
 grass.updateMatrix();
 grass.matrixAutoUpdate = false;
@@ -7240,7 +7386,7 @@ function pulseCashPillUI() {
 function spawnHudCashFlyers(originX, originY, originZ, count = 6, accentColor = '#FFE600') {
   if (_isRestoringSave || !cashPillEl || activeHudCashFlyers > 22) return;
   _cashProjVec.set(originX, originY + 0.5, originZ).project(camera);
-  if (_cashProjVec.z > 1 || _cashProjVec.z < -1) return;
+  if (_cashProjVec.z > 1 || _cashProjVec.z < -1 || Math.abs(_cashProjVec.x) > 1.2 || Math.abs(_cashProjVec.y) > 1.2) return;
   const startX = (_cashProjVec.x * 0.5 + 0.5) * window.innerWidth;
   const startY = (-_cashProjVec.y * 0.5 + 0.5) * window.innerHeight;
   const pillRect = cashPillEl.getBoundingClientRect();
@@ -7299,7 +7445,7 @@ function spawnHudCashFlyers(originX, originY, originZ, count = 6, accentColor = 
 }
 
 function spawnCashPickupShow(originX, originY, originZ, amount, accentColor = '#2ee573', hudAccent = '#FFE600') {
-  if (_isRestoringSave || !isShopVisibleAtX(originX)) return;
+  if (_isRestoringSave || !isInActiveShopAtX(originX)) return;
   spawnHudCashFlyers(originX, originY, originZ, amount >= 250 ? 8 : 5, hudAccent);
 }
 
@@ -11096,23 +11242,7 @@ function showRewardedAd(onReward) {
       if (typeof updateHUD === 'function') updateHUD();
       if (reason === 'busy') return;
       if (reason !== 'dismissed') {
-        let errDetail = '';
-        try {
-          if (rawErr instanceof Error) {
-            errDetail = `${rawErr.name}: ${rawErr.message}`;
-          } else if (rawErr && typeof rawErr === 'object') {
-            errDetail = JSON.stringify(rawErr);
-          } else if (rawErr != null) {
-            errDetail = String(rawErr);
-          } else {
-            errDetail = 'null';
-          }
-        } catch {
-          errDetail = String(rawErr);
-        }
-        try {
-          alert(`AdMob Debug Error\nreason: ${reason}\nenv: ${CrazySDK.environment}\nadsAvailable: ${CrazySDK.adsAvailable}\nerr: ${errDetail}`);
-        } catch {}
+        console.warn('[Ad] Rewarded ad unavailable:', reason, rawErr);
       }
       if (reason === 'adblock') {
         showSysToast('📺 Ad blocker detected — disable AdBlock to claim ad rewards!');
@@ -11874,10 +12004,32 @@ function updatePlayer(dt) {
     const speed = getPlayerBaseSpeed() * state.speedMultiplier * (IS_DEBUG_MODE ? debugConfig.playerSpeedMult : PROD_CONFIG.playerSpeedMult);
     const inGreeceShop = state.greeceUnlocked && (state.activeShop === 'greece' || player.position.x >= GREECE_OX - 28);
     const inEgyptShop = !inGreeceShop && state.egyptUnlocked && (state.activeShop === 'egypt' || player.position.x >= EGYPT_OX - 28);
-    const inSeaShop = !inGreeceShop && !inEgyptShop && state.seaUnlocked && (state.activeShop === 'sea' || player.position.x >= SEA_OX - 25);
-    const inIntlOnly = !inGreeceShop && !inEgyptShop && !inSeaShop && state.intlUnlocked && !state.eastExpanded && state.activeShop === 'intl';
-    const minPx = inGreeceShop ? GREECE_OX - 18.5 : inEgyptShop ? EGYPT_OX - 18.5 : inSeaShop ? SEA_OX - 19.0 : inIntlOnly ? 26.2 : bounds.minX;
-    const maxPx = inGreeceShop ? GREECE_OX + 15.8 : inEgyptShop ? EGYPT_OX + 15.8 : inSeaShop ? (state.seaEastExpanded ? SEA_OX + 25.5 : SEA_OX + 15.0) : inIntlOnly ? 52.2 : bounds.maxX;
+    const seaBridgeOpen = Boolean(state.intlUnlocked && state.seaUnlocked);
+    const intlBridgeOpen = Boolean(state.intlUnlocked && state.eastExpanded);
+    const inSeaOnly = !inGreeceShop && !inEgyptShop && state.seaUnlocked && !state.intlUnlocked && (state.activeShop === 'sea' || player.position.x >= SEA_OX - 22);
+    const inIntlOnly = !inGreeceShop && !inEgyptShop && !inSeaOnly && state.intlUnlocked && !state.eastExpanded && (state.activeShop === 'intl' || state.activeShop === 'sea' || player.position.x >= 25.0);
+    const seaMinWalkX = SEA_OX - 19.0;
+    const seaMaxWalkX = state.seaEastExpanded ? SEA_OX + 25.5 : SEA_OX + 15.0;
+    const minPx = inGreeceShop
+      ? GREECE_OX - 18.5
+      : inEgyptShop
+        ? EGYPT_OX - 18.5
+        : inSeaOnly
+          ? seaMinWalkX
+          : inIntlOnly
+            ? 26.2
+            : bounds.minX;
+    const maxPx = inGreeceShop
+      ? GREECE_OX + 15.8
+      : inEgyptShop
+        ? EGYPT_OX + 15.8
+        : inSeaOnly
+          ? seaMaxWalkX
+          : seaBridgeOpen && (intlBridgeOpen || inIntlOnly)
+            ? seaMaxWalkX
+            : inIntlOnly
+              ? 52.4
+              : bounds.maxX;
     const prevX = player.position.x;
     const prevZ = player.position.z;
     let nextX = THREE.MathUtils.clamp(prevX + mx * speed * dt, minPx, maxPx);
@@ -11886,38 +12038,49 @@ function updatePlayer(dt) {
     if (inGreeceShop || inEgyptShop) {
       minPz = -8.6;
       maxPz = 4.75;
-    } else if (inSeaShop) {
+    } else if (inSeaOnly) {
       minPz = state.seaNorthExpanded ? -15.5 : -8.5;
       maxPz = 4.75;
-    } else if (state.intlUnlocked && state.eastExpanded) {
-      // Block cleanly against Domestic-Intl archway wall piers when outside doorway z in [-1.7, 1.7] instead of teleporting Z!
+    } else {
       const nextZRaw = prevZ + mz * speed * dt;
-      if (Math.abs(nextZRaw) > 1.7) {
+      // 1) Domestic <-> Intl Archway (x = 21.4 .. 25.2, doorway z in [-1.7, 1.7])
+      if (intlBridgeOpen && Math.abs(nextZRaw) > 1.7) {
         if (prevX <= 21.4 && nextX > 21.4) nextX = 21.4;
         else if (prevX >= 25.2 && nextX < 25.2) nextX = 25.2;
       }
-      if (nextX >= 25.2) {
+      // 2) Intl <-> Sea Port Concourse Walkway (x = 52.8 .. SEA_OX - 19.0, doorway z in [-8.1, -4.9])
+      if (seaBridgeOpen && (nextZRaw < -8.1 || nextZRaw > -4.9)) {
+        if (prevX <= 52.8 && nextX > 52.8) nextX = 52.8;
+        else if (prevX >= seaMinWalkX && nextX < seaMinWalkX) nextX = seaMinWalkX;
+      }
+
+      if (seaBridgeOpen && nextX >= seaMinWalkX) {
+        minPz = state.seaNorthExpanded ? -15.5 : -8.5;
+        maxPz = 4.75;
+      } else if (seaBridgeOpen && nextX > 52.8 && nextX < seaMinWalkX) {
+        minPz = -8.1;
+        maxPz = -4.9;
+      } else if ((intlBridgeOpen && nextX >= 25.2) || inIntlOnly) {
         minPz = -12.4;
         maxPz = 4.8;
-      } else if (nextX > 21.4 && nextX < 25.2) {
+      } else if (intlBridgeOpen && nextX > 21.4 && nextX < 25.2) {
         minPz = -1.7;
         maxPz = 1.7;
       }
-    } else if (inIntlOnly) {
-      minPz = -12.4;
-      maxPz = 4.8;
     }
     player.position.x = nextX;
     player.position.z = THREE.MathUtils.clamp(prevZ + mz * speed * dt, minPz, maxPz);
     resolvePlayerObstacles(player.position);
     player.position.x = THREE.MathUtils.clamp(player.position.x, minPx, maxPx);
     player.position.z = THREE.MathUtils.clamp(player.position.z, minPz, maxPz);
-    // Keep state.activeShop synced automatically when walking across the Domestic <-> Intl archway!
-    if (!inGreeceShop && !inEgyptShop && !inSeaShop && state.intlUnlocked && state.eastExpanded) {
-      if (player.position.x >= 23.8 && state.activeShop !== 'intl') {
-        state.activeShop = 'intl';
-      } else if (player.position.x < 23.2 && state.activeShop !== 'domestic') {
-        state.activeShop = 'domestic';
+    // Keep state.activeShop synced automatically when walking across Domestic <-> Intl <-> Sea Port archways!
+    if (!inGreeceShop && !inEgyptShop && !inSeaOnly) {
+      if (seaBridgeOpen && player.position.x >= SEA_OX - 22.0) {
+        if (state.activeShop !== 'sea') state.activeShop = 'sea';
+      } else if ((intlBridgeOpen || inIntlOnly) && player.position.x >= 23.8 && player.position.x < SEA_OX - 23.5) {
+        if (state.activeShop !== 'intl') state.activeShop = 'intl';
+      } else if (intlBridgeOpen && player.position.x < 23.2) {
+        if (state.activeShop !== 'domestic') state.activeShop = 'domestic';
       }
     }
     player.rotation.y = smoothAngleLerp(player.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-18 * dt));
@@ -12287,7 +12450,6 @@ function animate() {
   updateCustomers(dt);
   updateBrandValue(dt);
   if (typeof updatePlayerIdleTracker === 'function') updatePlayerIdleTracker(dt, rawDt);
-  if (typeof updateNextHubFloorBeacon === 'function') updateNextHubFloorBeacon(dt, rawDt);
   if (typeof updateMiniEvents === 'function') updateMiniEvents(dt, rawDt);
   if (typeof updateSprintContract === 'function') updateSprintContract(dt, rawDt);
   if (state.intlUnlocked) updateInternationalShop(dt);
@@ -12458,6 +12620,7 @@ const INTL_VIP_SEATS = [
   { x: 27.6, z: -7.8 }, { x: 28.9, z: -7.8 }, { x: 30.3, z: -7.8 }, { x: 31.6, z: -7.8 },
 ];
 let intlRootGroup = null;
+let intlEastWallGroup = null;
 let intlGrassMesh = null;
 var intlDropCounter = null;
 var intlStaging = null;
@@ -12526,7 +12689,10 @@ function depositIntlCash(amount) {
   if (state.intlClerkUnlocked || (IS_DEBUG_MODE && debugConfig.autoCollectCash)) {
     state.cash += amount;
     if (state.cash > state.peakCash) state.peakCash = state.cash;
-    if (state.intlClerkUnlocked) intlClerkAnimTimer = Math.max(intlClerkAnimTimer, 0.35);
+    if (state.intlClerkUnlocked) {
+      intlClerkAnimTimer = Math.max(intlClerkAnimTimer, 0.35);
+      spawnCashPickupShow(INTL_CASH_DESK.stackX + 0.12, 1.12, INTL_CASH_DESK.stackZ + 0.1, Math.min(amount, 260), '#ff9f1c', '#FFE600');
+    }
     return;
   }
   INTL_CASH_DESK.amount += amount;
@@ -13199,31 +13365,31 @@ function buildInternationalShop() {
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
 
   // Airport Apron, Taxiway, Active Air-Base Runway & Studded Airfield Headland!
-  // Elevated cleanly above Domestic street road dashes (y = 0.024) so ZERO stray street dashes bleed through!
+  // Trimmed cleanly at x = 69.0 so it NEVER crosses Sea Port's harbor seawall & ocean (x >= 69.5)!
   const tarmacMat = getMat('#1e293b', { roughness: 0.82 });
-  const runwayMesh = new THREE.Mesh(new THREE.PlaneGeometry(52, 12.6), tarmacMat);
+  const runwayMesh = new THREE.Mesh(new THREE.PlaneGeometry(48, 12.6), tarmacMat);
   runwayMesh.rotation.x = -Math.PI / 2;
-  runwayMesh.position.set(47, 0.024, 11.4);
+  runwayMesh.position.set(45.0, 0.024, 11.4);
   runwayMesh.receiveShadow = true;
-  const intlGrassTex = createStudTextures('#22c55e', '#4ade80', 38, 30);
+  const intlGrassTex = createStudTextures('#22c55e', '#4ade80', 34, 30);
   const intlGrassExt = new THREE.Mesh(
-    new THREE.PlaneGeometry(58, 48),
+    new THREE.PlaneGeometry(48.4, 48),
     new THREE.MeshLambertMaterial({ map: intlGrassTex.map })
   );
   intlGrassMesh = intlGrassExt;
   intlGrassExt.rotation.x = -Math.PI / 2;
-  intlGrassExt.position.set(50, -0.02, -4);
+  intlGrassExt.position.set(45.2, -0.02, -4);
   intlGrassExt.receiveShadow = true;
   intlGroup.add(intlGrassExt, runwayMesh);
 
-  // Paved Concrete Air Base East Command & Hangar Apron (x = 53.8..67.2, z = -14.5..5.4 — 100% outside terminal!)
-  const eastApron = new THREE.Mesh(new THREE.PlaneGeometry(13.8, 20.0), getMat('#64748b', { roughness: 0.76 }));
+  // Paved Concrete Air Base East Command & Hangar Apron (x = 53.7..68.3, z = -14.5..5.4 — clear of Sea Port!)
+  const eastApron = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 20.0), getMat('#64748b', { roughness: 0.76 }));
   eastApron.rotation.x = -Math.PI / 2;
-  eastApron.position.set(60.5, 0.025, -4.5);
+  eastApron.position.set(61.0, 0.025, -4.5);
   eastApron.receiveShadow = true;
-  const eastApronPad = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 19.4), getMat('#94a3b8', { roughness: 0.7 }));
+  const eastApronPad = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 19.4), getMat('#94a3b8', { roughness: 0.7 }));
   eastApronPad.rotation.x = -Math.PI / 2;
-  eastApronPad.position.set(60.5, 0.029, -4.5);
+  eastApronPad.position.set(61.0, 0.029, -4.5);
   eastApronPad.receiveShadow = true;
   intlGroup.add(eastApron, eastApronPad);
 
@@ -13232,8 +13398,8 @@ function buildInternationalShop() {
   const taxiYellow = getMat('#facc15', { roughness: 0.55 });
   const rwEdgeBlueMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 1.4 });
   const rwThreshGreenMat = new THREE.MeshStandardMaterial({ color: '#4ade80', emissive: '#22c55e', emissiveIntensity: 1.5 });
-  // West & East Runway Threshold Piano Keys (5 parallel bars)
-  [23.2, 69.2].forEach((tx) => {
+  // West & East Runway Threshold Piano Keys (5 parallel bars, cleanly inside x = 21..69!)
+  [23.2, 66.2].forEach((tx) => {
     for (let k = -2; k <= 2; k++) {
       const bar = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.42), rwWhite);
       bar.rotation.x = -Math.PI / 2;
@@ -13252,13 +13418,13 @@ function buildInternationalShop() {
   intlGroup.add(rwNum);
   // Runway Solid White Side Stripes (z = 9.35 & 14.35 -> docked Jumbo 747 nose stays cleanly on the apron!)
   [9.35, 14.35].forEach((sz) => {
-    const sideLine = new THREE.Mesh(new THREE.PlaneGeometry(49.5, 0.18), rwWhite);
+    const sideLine = new THREE.Mesh(new THREE.PlaneGeometry(45.5, 0.18), rwWhite);
     sideLine.rotation.x = -Math.PI / 2;
-    sideLine.position.set(46.2, 0.031, sz);
+    sideLine.position.set(44.5, 0.031, sz);
     intlGroup.add(sideLine);
   });
   // Centerline dashes + Runway Edge Lights!
-  for (let rx = 29.0; rx <= 66.0; rx += 3.6) {
+  for (let rx = 29.0; rx <= 63.0; rx += 3.6) {
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.24), rwWhite);
     dash.rotation.x = -Math.PI / 2;
     dash.position.set(rx, 0.031, 11.8);
@@ -13340,10 +13506,10 @@ function buildInternationalShop() {
   intlRadarMesh.add(radarBar, radarHub);
   intlRadarMesh.position.set(0, 8.22, 0);
   atcGroup.add(atcBase, atcShaft, atcBand, atcCollar, atcCab, atcRoof, atcBeacon, intlRadarMesh);
-  atcGroup.position.set(57.2, 0, -10.2);
+  atcGroup.position.set(57.5, 0, -11.2);
   intlGroup.add(atcGroup);
 
-  // 2. White Geodesic Aviation Radar Dome (RADOME) on Concrete Base at (63.2, 0, -10.5)
+  // 2. White Geodesic Aviation Radar Dome (RADOME) on Concrete Base at (64.2, 0, -11.2 — North of Air-to-Sea Concourse!)
   const radomeGrp = new THREE.Group();
   const rdBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 1.35, 12), getMat('#334155', { roughness: 0.55 }));
   rdBase.position.y = 0.675;
@@ -13359,10 +13525,10 @@ function buildInternationalShop() {
   );
   rdTip.position.y = 4.12;
   radomeGrp.add(rdBase, rdTrim, rdDome, rdTip);
-  radomeGrp.position.set(63.2, 0, -10.5);
+  radomeGrp.position.set(64.2, 0, -11.2);
   intlGroup.add(radomeGrp);
 
-  // 3. Arched Steel Aviation Maintenance Hangar ('HANGAR 01') at (62.8, 0, -1.8)
+  // 3. Arched Steel Aviation Maintenance Hangar ('HANGAR 01') at (63.2, 0, -0.4 — South of Air-to-Sea Concourse!)
   const hangarGrp = new THREE.Group();
   const hWallMat = getMat('#475569', { roughness: 0.55, metalness: 0.35 });
   const hRoofMat = getMat('#cbd5e1', { roughness: 0.45, metalness: 0.35 });
@@ -13395,11 +13561,11 @@ function buildInternationalShop() {
   hHaz.rotation.x = -Math.PI / 2;
   hHaz.position.set(0, 0.025, 3.48);
   hangarGrp.add(hSideL, hSideR, hBack, hInterior, hArch, hStripe, hSign, hHaz);
-  hangarGrp.position.set(62.8, 0, -1.8);
+  hangarGrp.position.set(63.2, 0, -0.4);
   intlGroup.add(hangarGrp);
 
-  // 4. Twin White-and-Orange JET-A1 Aviation Fuel Storage Tanks on East Apron (56.4, -4.6 & -1.8)
-  [-4.6, -1.8].forEach((fz) => {
+  // 4. Twin White-and-Orange JET-A1 Aviation Fuel Storage Tanks on East Apron (56.4, -1.7 & 0.7 — South of Concourse!)
+  [-1.7, 0.7].forEach((fz) => {
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 2.15, 16), wallWhiteMat);
     tank.position.set(56.4, 1.08, fz);
     tank.castShadow = true;
@@ -13433,13 +13599,13 @@ function buildInternationalShop() {
     fuelTruck.add(wh);
   });
   fuelTruck.add(ftCab, ftWin, ftTank, ftBand, ftChas);
-  fuelTruck.position.set(56.8, 0, 2.5);
+  fuelTruck.position.set(56.8, 0, 3.1);
   fuelTruck.rotation.y = 0.25;
   intlGroup.add(fuelTruck);
 
-  // 6. Animated Striped Orange-and-White Airfield Windsock Mast at East Apron Edge (63.5, 0, 3.8)
+  // 6. Animated Striped Orange-and-White Airfield Windsock Mast at East Apron Edge (66.8, 0, 3.8)
   const wsBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.4, 8), wallWhiteMat);
-  wsBase.position.set(63.5, 1.7, 3.8);
+  wsBase.position.set(66.8, 1.7, 3.8);
   wsBase.castShadow = true;
   intlWindsockMesh = new THREE.Group();
   const wsSeg1 = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 8, 1, true), getMat('#f97316', { roughness: 0.45 }));
@@ -13452,7 +13618,7 @@ function buildInternationalShop() {
   wsSeg3.rotation.z = -Math.PI / 2;
   wsSeg3.position.x = 1.1;
   intlWindsockMesh.add(wsSeg1, wsSeg2, wsSeg3);
-  intlWindsockMesh.position.set(63.5, 3.25, 3.8);
+  intlWindsockMesh.position.set(66.8, 3.25, 3.8);
   intlGroup.add(wsBase, intlWindsockMesh);
 
   // 7. South Runway Perimeter: Crash-Rescue Fire Truck (28.5, 16.4) & Aviation Safety Barriers!
@@ -13686,7 +13852,10 @@ function buildInternationalShop() {
   }
 
   addGoldLegoWall(cx, minZ - 0.1, w + 0.4, 2.7, 0.5, true);
-  addGoldLegoWall(maxX + 0.1, cz, 0.5, 2.5, d, false);
+  // East wall + optional Air-to-Sea Concourse Walkway rebuilt dynamically when Sea Port unlocks!
+  intlEastWallGroup = new THREE.Group();
+  intlGroup.add(intlEastWallGroup);
+  rebuildIntlEastWall();
   // Left wall with open passage to Domestic shop at z = 0
   addGoldLegoWall(minX - 0.1, -7.9, 0.5, 2.5, 11.2, false);
   addGoldLegoWall(minX - 0.1, 3.6, 0.5, 2.5, 3.6, false);
@@ -14143,12 +14312,75 @@ function buildInternationalShop() {
     },
   });
 
-  // Open connecting archway on Domestic East Wall & switch player smoothly into International Cargo Terminal!
+  // Open connecting archway on Domestic East Wall & Sea Port West Wall (if already unlocked) & switch player!
   rebuildWarehouseShell(false);
+  if (state.seaUnlocked && typeof rebuildSeaPortShell === 'function') rebuildSeaPortShell(false);
   if (!_isRestoringSave) switchToShop('intl', { fromUnlock: true });
   spawnBurst(34.5, 2.0, -1.0, '#facc15', 34);
   spawnFloatingText(new THREE.Vector3(34.5, 2.5, -1.0), '✈️ INTL CARGO LAUNCHED!', '#fde047');
   playFanfare();
+}
+
+function rebuildIntlEastWall() {
+  if (!intlEastWallGroup) return;
+  disposeGroupChildren(intlEastWallGroup);
+  const maxX = 53.5, minZ = -13.5, maxZ = 5.4, d = maxZ - minZ, cz = (minZ + maxZ) / 2;
+  const goldTrimMat = getMat('#f59e0b', { roughness: 0.28, metalness: 0.15 });
+  const seaTrimMat = getMat('#06b6d4', { roughness: 0.26, metalness: 0.28 });
+
+  if (state.seaUnlocked) {
+    // Split Intl East wall around z = -6.5 (doorway z in [-8.6, -4.4]) to connect cleanly to Sea Port!
+    const northLen = Math.max(0.5, -8.6 - minZ);
+    const southLen = Math.max(0.5, maxZ - -4.4);
+    addLegoWallTo(intlEastWallGroup, maxX + 0.1, (minZ + -8.6) / 2, 0.5, 2.5, northLen, false, goldTrimMat);
+    addLegoWallTo(intlEastWallGroup, maxX + 0.1, (-4.4 + maxZ) / 2, 0.5, 2.5, southLen, false, goldTrimMat);
+
+    // Cyan & Gold Connecting Archway Header + 'SEA PORT →' Sign inside Intl Terminal!
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 4.4), wallWhiteMat);
+    beam.position.set(maxX + 0.1, 2.32, -6.5);
+    const beamTop = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 4.46), seaTrimMat);
+    beamTop.position.set(maxX + 0.1, 2.64, -6.5);
+    const archSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.44),
+      new THREE.MeshBasicMaterial({ map: createDockSignTexture('SEA PORT →') })
+    );
+    archSign.userData.disposeMat = true;
+    archSign.rotation.y = -Math.PI / 2;
+    archSign.position.set(maxX - 0.2, 2.32, -6.5);
+    intlEastWallGroup.add(beam, beamTop, archSign);
+
+    // Paved Air-to-Sea Concourse Walkway Bridge (x = 53.5 .. SEA_OX - 20.5 = 69.5, z = -6.5)!
+    const bridgeStartX = maxX;
+    const bridgeEndX = SEA_OX - 20.5;
+    const bridgeW = Math.max(4.0, bridgeEndX - bridgeStartX + 0.8);
+    const bridgeCx = (bridgeStartX + bridgeEndX) / 2;
+    const concourse = new THREE.Mesh(new THREE.PlaneGeometry(bridgeW, 4.2), getMat('#e2e8f0', { roughness: 0.55 }));
+    concourse.rotation.x = -Math.PI / 2;
+    concourse.position.set(bridgeCx, 0.036, -6.5);
+    concourse.receiveShadow = true;
+    const stripeCenter = new THREE.Mesh(new THREE.PlaneGeometry(bridgeW - 0.6, 0.22), seaTrimMat);
+    stripeCenter.rotation.x = -Math.PI / 2;
+    stripeCenter.position.set(bridgeCx, 0.04, -6.5);
+    intlEastWallGroup.add(concourse, stripeCenter);
+    [-2.02, 2.02].forEach((zo) => {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(bridgeW - 0.2, 0.16, 0.18), getMat('#1e293b', { roughness: 0.45 }));
+      curb.position.set(bridgeCx, 0.08, -6.5 + zo);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(bridgeW - 0.4, 0.08, 0.08), goldTrimMat);
+      rail.position.set(bridgeCx, 0.62, -6.5 + zo);
+      intlEastWallGroup.add(curb, rail);
+    });
+    for (let px = bridgeStartX + 1.5; px <= bridgeEndX - 1.0; px += 3.5) {
+      [-2.02, 2.02].forEach((zo) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.64, 0.12), getMat('#334155', { roughness: 0.4 }));
+        post.position.set(px, 0.32, -6.5 + zo);
+        intlEastWallGroup.add(post);
+      });
+    }
+  } else {
+    addLegoWallTo(intlEastWallGroup, maxX + 0.1, cz, 0.5, 2.5, d, false, goldTrimMat);
+  }
+  freezeStaticTree(intlEastWallGroup, false);
+  intlEastWallGroup.updateMatrixWorld(true);
 }
 
 function switchToShop(shop, { fromUnlock = false } = {}) {
@@ -14160,9 +14392,9 @@ function switchToShop(shop, { fromUnlock = false } = {}) {
     : shop === 'intl' && state.intlUnlocked ? 'intl'
     : 'domestic';
 
-  // Prevent cross-hub cargo value arbitrage when teleporting between disconnected realms
-  const prevRealm = prevShop === 'domestic' || prevShop === 'intl' ? 'main' : prevShop;
-  const nextRealm = targetShop === 'domestic' || targetShop === 'intl' ? 'main' : targetShop;
+  // Prevent cross-hub cargo value arbitrage when teleporting between Modern Campus and Mythic Realms
+  const prevRealm = prevShop === 'domestic' || prevShop === 'intl' || prevShop === 'sea' ? 'main' : prevShop;
+  const nextRealm = targetShop === 'domestic' || targetShop === 'intl' || targetShop === 'sea' ? 'main' : targetShop;
   if (prevRealm !== nextRealm && state.carry.length > 0) {
     const returnCounter =
       prevShop === 'sea' ? (typeof seaDropCounter !== 'undefined' ? seaDropCounter : null)
@@ -14187,11 +14419,11 @@ function switchToShop(shop, { fromUnlock = false } = {}) {
   if (tabEgyptBtn) tabEgyptBtn.classList.remove('active');
   if (tabGreeceBtn) tabGreeceBtn.classList.remove('active');
 
-  // Hide disconnected hub static environments to slash scene-graph traversal on mobile/iOS
-  const showMain = targetShop === 'domestic' || targetShop === 'intl';
+  // Hide disconnected Mythic environments while keeping connected Main Campus (Domestic + Intl + Sea Port) visible together!
+  const showMain = targetShop === 'domestic' || targetShop === 'intl' || targetShop === 'sea';
   if (intlRootGroup) intlRootGroup.visible = showMain;
-  if (typeof seaStaticEnvGroup !== 'undefined' && seaStaticEnvGroup) seaStaticEnvGroup.visible = targetShop === 'sea';
-  if (typeof seaWarehouseShellGroup !== 'undefined' && seaWarehouseShellGroup) seaWarehouseShellGroup.visible = targetShop === 'sea';
+  if (typeof seaStaticEnvGroup !== 'undefined' && seaStaticEnvGroup) seaStaticEnvGroup.visible = showMain;
+  if (typeof seaWarehouseShellGroup !== 'undefined' && seaWarehouseShellGroup) seaWarehouseShellGroup.visible = showMain;
   if (typeof egyptRootGroup !== 'undefined' && egyptRootGroup) egyptRootGroup.visible = targetShop === 'egypt';
   if (typeof greeceRootGroup !== 'undefined' && greeceRootGroup) greeceRootGroup.visible = targetShop === 'greece';
 
@@ -14910,14 +15142,14 @@ function updateInternationalShop(dt) {
       if (c.boxes.length >= tier.cap) {
         c.state = 'outbound';
         c.idle = 0;
-        c.path = [{ x: c.homeX, z: 11.8 }, { x: 68, z: 11.8 }];
+        c.path = [{ x: c.homeX, z: 11.8 }, { x: 65.5, z: 11.8 }];
       } else if (c.boxes.length > 0) {
         c.idle += dt;
         const departDelay = tier.autoDepart || COURIER_AUTO_DEPART;
         if (c.idle >= departDelay) {
           c.state = 'outbound';
           c.idle = 0;
-          c.path = [{ x: c.homeX, z: 11.8 }, { x: 68, z: 11.8 }];
+          c.path = [{ x: c.homeX, z: 11.8 }, { x: 65.5, z: 11.8 }];
         }
       }
       return;
@@ -14966,7 +15198,7 @@ function updateInternationalShop(dt) {
       spawnFloatingText(new THREE.Vector3(c.homeX, 2.2, 6.2), `✈️ +$${earned.toLocaleString('en-US')} AIR CARGO${intlSpecialTag}`, intlSpecialTag ? '#67e8f9' : '#fde047');
       if (intlVis) playTone(960, 0.14, 'triangle');
       c.state = 'inbound';
-      c.path = [{ x: 68, z: 11.8 }, { x: c.homeX, z: 11.8 }, { x: c.homeX, z: c.homeZ }];
+      c.path = [{ x: 65.5, z: 11.8 }, { x: c.homeX, z: 11.8 }, { x: c.homeX, z: c.homeZ }];
     } else {
       c.mesh.position.y = 0;
       c.mesh.rotation.x = 0;
@@ -15275,7 +15507,10 @@ function depositSeaCash(amount) {
   if (state.seaClerkUnlocked || (IS_DEBUG_MODE && debugConfig.autoCollectCash)) {
     state.cash += amount;
     if (state.cash > state.peakCash) state.peakCash = state.cash;
-    if (state.seaClerkUnlocked) seaClerkAnimTimer = Math.max(seaClerkAnimTimer, 0.35);
+    if (state.seaClerkUnlocked) {
+      seaClerkAnimTimer = Math.max(seaClerkAnimTimer, 0.35);
+      spawnCashPickupShow(SEA_CASH_DESK.stackX + 0.12, 1.12, SEA_CASH_DESK.stackZ + 0.1, Math.min(amount, 260), '#00e5c3', '#5CE1E6');
+    }
     return;
   }
   SEA_CASH_DESK.amount += amount;
@@ -16205,19 +16440,19 @@ function buildSeaStaticEnvironment() {
   if (seaStaticEnvGroup) return;
   seaStaticEnvGroup = new THREE.Group();
 
-  // 1. Coastal Headland Grass behind the Sea Port Terminal (z = -40 .. 6.2)
-  const landTex = createStudTextures('#22c55e', '#4ade80', 80, 44);
+  // 1. Coastal Headland Grass behind the Sea Port Terminal (x = SEA_OX - 20.6 .. SEA_OX + 71.4, z = -42 .. 6.0 — tucked cleanly behind Quay & Seawall!)
+  const landTex = createStudTextures('#22c55e', '#4ade80', 64, 40);
   seaCoastalLandMat = new THREE.MeshLambertMaterial({ map: landTex.map });
   const coastalLand = new THREE.Mesh(
-    new THREE.PlaneGeometry(118, 52),
+    new THREE.PlaneGeometry(92, 48),
     seaCoastalLandMat
   );
   coastalLand.rotation.x = -Math.PI / 2;
-  coastalLand.position.set(SEA_OX + 6, -0.06, -18.5);
+  coastalLand.position.set(SEA_OX + 25.4, -0.06, -18.0);
   coastalLand.receiveShadow = true;
   seaStaticEnvGroup.add(coastalLand);
 
-  // 1b. Naval Base Back-West Helipad ('H') & Windsock (SEA_OX - 26.5, z = -6.5 — forever clear of all expansions!)
+  // 1b. Naval Base North Helipad ('H') & Windsock (SEA_OX - 16.5, z = -21.5 — clear of North Expansion AND Intl Air Base!)
   const heliPad = new THREE.Group();
   const heliBase = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, 6.2), getMat('#475569', { roughness: 0.72 }));
   heliBase.position.y = 0.02;
@@ -16242,69 +16477,71 @@ function buildSeaStaticEnvironment() {
   wsCone.rotation.z = -Math.PI / 2;
   wsCone.position.set(-2.78, 2.45, -2.6);
   heliPad.add(wsPole, wsCone);
-  heliPad.position.set(SEA_OX - 26.8, 0, -6.5);
+  heliPad.position.set(SEA_OX - 16.5, 0, -21.5);
   seaStaticEnvGroup.add(heliPad);
 
-  // 2. Dry-land Naval Harbor Promenade on West Waterfront (x = SEA_OX - 30 .. SEA_OX - 0.5, z = 5.4 .. 10.6)
-  // Customers walk along z = 6.8 completely clear of all south-edge naval props (z = 9.2..10.4)!
-  const promSlab = new THREE.Mesh(new THREE.BoxGeometry(30.4, 0.72, 5.4), getMat('#64748b', { roughness: 0.78 }));
-  promSlab.position.set(SEA_OX - 15.7, -0.34, 8.1);
+  // 2. Dry-land Naval Harbor Promenade on West Waterfront (x = SEA_OX - 20.5 .. SEA_OX - 0.5, z = 5.4 .. 10.8 — 100% clear of Intl Runway!)
+  const promSlab = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.72, 5.4), getMat('#64748b', { roughness: 0.78 }));
+  promSlab.position.set(SEA_OX - 10.5, -0.34, 8.1);
   promSlab.receiveShadow = true;
-  const promWalk = new THREE.Mesh(new THREE.PlaneGeometry(29.8, 4.8), getMat('#cbd5e1', { roughness: 0.65 }));
+  const promWalk = new THREE.Mesh(new THREE.PlaneGeometry(19.6, 4.8), getMat('#cbd5e1', { roughness: 0.65 }));
   promWalk.rotation.x = -Math.PI / 2;
-  promWalk.position.set(SEA_OX - 15.7, 0.025, 8.1);
+  promWalk.position.set(SEA_OX - 10.5, 0.025, 8.1);
   promWalk.receiveShadow = true;
   // Crisp navy walkway stripe guiding customers to ENTRANCE
-  const promGuide = new THREE.Mesh(new THREE.PlaneGeometry(28.0, 0.22), getMat('#0284c7', { roughness: 0.55 }));
+  const promGuide = new THREE.Mesh(new THREE.PlaneGeometry(18.4, 0.22), getMat('#0284c7', { roughness: 0.55 }));
   promGuide.rotation.x = -Math.PI / 2;
-  promGuide.position.set(SEA_OX - 15.5, 0.03, 7.65);
+  promGuide.position.set(SEA_OX - 10.4, 0.03, 7.65);
   const promEdgeMat = getMat('#334155', { roughness: 0.55 });
   const promEastCap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 5.45), promEdgeMat);
   promEastCap.position.set(SEA_OX - 0.58, 0.05, 8.1);
-  const promSouthCap = new THREE.Mesh(new THREE.BoxGeometry(30.6, 0.14, 0.42), promEdgeMat);
-  promSouthCap.position.set(SEA_OX - 15.7, 0.05, 10.7);
-  seaStaticEnvGroup.add(promSlab, promWalk, promGuide, promEastCap, promSouthCap);
+  const promSouthCap = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.14, 0.42), promEdgeMat);
+  promSouthCap.position.set(SEA_OX - 10.5, 0.05, 10.7);
+  // Concrete Coastal Seawall separating Intl Airfield Headland (west) from Harbor Ocean (east)
+  const westSeawall = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 17.0), getMat('#475569', { roughness: 0.75 }));
+  westSeawall.position.set(SEA_OX - 20.6, -0.22, 13.8);
+  seaStaticEnvGroup.add(promSlab, promWalk, promGuide, promEastCap, promSouthCap, westSeawall);
 
   // Coastal harbor railings, bollards & glowing maritime lamp posts along the Promenade sea edge
   const railPostMat = getMat('#0f172a', { roughness: 0.4, metalness: 0.4 });
   const lampGlowMat = new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#facc15', emissiveIntensity: 1.5 });
-  for (let lx = -21; lx <= -2; lx += 4.75) {
+  for (let lx = -17.0; lx <= -2.0; lx += 3.75) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.05, 8), railPostMat);
     pole.position.set(SEA_OX + lx, 1.02, 10.35);
     pole.castShadow = true;
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), lampGlowMat);
     bulb.position.set(SEA_OX + lx, 2.1, 10.35);
     seaStaticEnvGroup.add(pole, bulb);
-    if (lx + 2.35 <= -1.5) {
+    if (lx + 1.88 <= -1.5) {
       const cleat = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.36, 10), getMat('#facc15', { roughness: 0.35 }));
-      cleat.position.set(SEA_OX + lx + 2.35, 0.2, 10.45);
+      cleat.position.set(SEA_OX + lx + 1.88, 0.2, 10.45);
       seaStaticEnvGroup.add(cleat);
     }
   }
-  const southRailBar = new THREE.Mesh(new THREE.BoxGeometry(21.5, 0.08, 0.08), railPostMat);
-  southRailBar.position.set(SEA_OX - 11.4, 0.68, 10.35);
+  const southRailBar = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.08, 0.08), railPostMat);
+  southRailBar.position.set(SEA_OX - 9.8, 0.68, 10.35);
   const eastRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.65, 4.6), railPostMat);
   eastRail.position.set(SEA_OX - 0.65, 0.36, 8.2);
   seaStaticEnvGroup.add(southRailBar, eastRail);
 
-  // 2b. SW Naval Command Watchtower & Rotating Coastal Radar (SEA_OX - 24.5, z = 9.2 — clear of customer path z = 6.8!)
+  // 2b. SW Naval Command Watchtower & Rotating Coastal Radar (SEA_OX - 19.1, z = 9.2 — clear of customer path z = 6.8 & Intl Runway!)
   const wtGroup = new THREE.Group();
-  const wtBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 2.2), getMat('#334155', { roughness: 0.55 }));
+  const wtBase = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 2.1), getMat('#334155', { roughness: 0.55 }));
   wtBase.position.y = 0.55;
   wtBase.castShadow = true;
-  const wtShaft = new THREE.Mesh(new THREE.BoxGeometry(1.9, 3.6, 1.7), wallWhiteMat);
+  const wtShaft = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.6, 1.6), wallWhiteMat);
   wtShaft.position.y = 2.9;
   wtShaft.castShadow = true;
-  const wtBand = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.42, 1.78), getMat('#0284c7', { roughness: 0.32 }));
+  const wtBand = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.42, 1.68), getMat('#0284c7', { roughness: 0.32 }));
   wtBand.position.y = 3.2;
-  const wtDeck = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.22, 2.45), getMat('#0f172a', { roughness: 0.4 }));
+  const wtDeck = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.22, 2.3), getMat('#0f172a', { roughness: 0.4 }));
   wtDeck.position.y = 4.78;
   const wtCab = new THREE.Mesh(
-    new THREE.BoxGeometry(2.15, 1.05, 1.9),
+    new THREE.BoxGeometry(2.05, 1.05, 1.8),
     new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.45, roughness: 0.15, metalness: 0.35 })
   );
   wtCab.position.y = 5.4;
-  const wtRoof = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.22, 2.25), getMat('#0f172a', { roughness: 0.35 }));
+  const wtRoof = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.22, 2.15), getMat('#0f172a', { roughness: 0.35 }));
   wtRoof.position.y = 6.02;
   seaWatchtowerRadar = new THREE.Group();
   const wtPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.8, 8), getMat('#64748b', { roughness: 0.35 }));
@@ -16313,12 +16550,12 @@ function buildSeaStaticEnvironment() {
   seaWatchtowerRadar.add(wtDish);
   seaWatchtowerRadar.position.set(0, 6.95, 0);
   wtGroup.add(wtBase, wtShaft, wtBand, wtDeck, wtCab, wtRoof, wtPole, seaWatchtowerRadar);
-  wtGroup.position.set(SEA_OX - 24.5, 0, 9.2);
+  wtGroup.position.set(SEA_OX - 19.1, 0, 9.2);
   seaStaticEnvGroup.add(wtGroup);
 
-  // 2c. Promenade Naval Decor — each prop mathematically centered in its own bay between lamp posts (-21, -16.25, -11.5, -6.75, -2)!
-  addNavalAnchor(seaStaticEnvGroup, SEA_OX - 4.38, 9.2, 0.92, 0);
-  // Naval Signal Flag Mast with fluttering maritime signal pennants (centered in Bay 2)
+  // 2c. Promenade Naval Decor — cleanly spaced along the 20m waterfront promenade!
+  addNavalAnchor(seaStaticEnvGroup, SEA_OX - 4.4, 9.2, 0.92, 0);
+  // Naval Signal Flag Mast with fluttering maritime signal pennants
   const flagMast = new THREE.Group();
   const mastPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 4.4, 10), getMat('#f8fafc', { roughness: 0.35 }));
   mastPole.position.y = 2.2;
@@ -16341,11 +16578,11 @@ function buildSeaStaticEnvironment() {
     flagMast.add(fMesh);
     seaSignalFlags.push(fMesh);
   });
-  flagMast.position.set(SEA_OX - 13.88, 0, 9.4);
+  flagMast.position.set(SEA_OX - 12.0, 0, 9.4);
   seaStaticEnvGroup.add(flagMast);
 
-  // Sea-View Teak Benches along promenade centered cleanly in Bay 1 & Bay 3 facing the ocean
-  [SEA_OX - 18.62, SEA_OX - 9.12].forEach((bx) => {
+  // Sea-View Teak Benches along promenade facing the ocean
+  [SEA_OX - 15.2, SEA_OX - 8.2].forEach((bx) => {
     const bg = new THREE.Group();
     const seat = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.12, 0.56), getMat('#92400e', { roughness: 0.65 }));
     seat.position.y = 0.42;
@@ -16361,8 +16598,8 @@ function buildSeaStaticEnvironment() {
     bg.position.set(bx, 0, 9.3);
     seaStaticEnvGroup.add(bg);
   });
-  // Lifebuoy Rescue Posts cleanly flanking promenade ends (zero overlap with lamps or anchor!)
-  [SEA_OX - 1.2, SEA_OX - 20.1].forEach((lx) => {
+  // Lifebuoy Rescue Posts cleanly flanking promenade ends
+  [SEA_OX - 1.2, SEA_OX - 17.5].forEach((lx) => {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.25, 8), getMat('#f8fafc', { roughness: 0.4 }));
     post.position.set(lx, 0.62, 10.12);
     seaStaticEnvGroup.add(post);
@@ -16399,23 +16636,23 @@ function buildSeaStaticEnvironment() {
   seaPatrolBoat.rotation.y = Math.PI / 2;
   seaStaticEnvGroup.add(seaPatrolBoat);
 
-  // 3. Deep Sparkling Ocean Water Plane + Animated Wave Shimmer Layer!
+  // 3. Deep Sparkling Ocean Water Plane + Animated Wave Shimmer Layer (starts cleanly east of x = SEA_OX - 20.5!)
   const oceanDeep = new THREE.Mesh(
-    new THREE.PlaneGeometry(132, 56),
+    new THREE.PlaneGeometry(100, 56),
     getMat('#0284c7', { roughness: 0.22, metalness: 0.12 })
   );
   oceanDeep.rotation.x = -Math.PI / 2;
-  oceanDeep.position.set(SEA_OX + 18, -0.42, 33.2);
+  oceanDeep.position.set(SEA_OX + 29.5, -0.42, 33.2);
   oceanDeep.receiveShadow = true;
   seaStaticEnvGroup.add(oceanDeep);
 
   seaWaveTex = createSeaWaveTexture();
   const waveLayer = new THREE.Mesh(
-    new THREE.PlaneGeometry(132, 56),
+    new THREE.PlaneGeometry(100, 56),
     new THREE.MeshBasicMaterial({ map: seaWaveTex, transparent: true, opacity: 0.85, depthWrite: false })
   );
   waveLayer.rotation.x = -Math.PI / 2;
-  waveLayer.position.set(SEA_OX + 18, -0.34, 33.2);
+  waveLayer.position.set(SEA_OX + 29.5, -0.34, 33.2);
   seaStaticEnvGroup.add(waveLayer);
 
   // Shoreline white foam strips hugging the seawall & promenade
@@ -16423,23 +16660,23 @@ function buildSeaStaticEnvironment() {
   const fQuay = new THREE.Mesh(new THREE.PlaneGeometry(38, 0.55), foamMat);
   fQuay.rotation.x = -Math.PI / 2;
   fQuay.position.set(SEA_OX + 17.5, -0.31, 6.72);
-  const fPromS = new THREE.Mesh(new THREE.PlaneGeometry(31, 0.55), foamMat);
+  const fPromS = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 0.55), foamMat);
   fPromS.rotation.x = -Math.PI / 2;
-  fPromS.position.set(SEA_OX - 15.7, -0.31, 11.05);
+  fPromS.position.set(SEA_OX - 10.5, -0.31, 11.05);
   const fPromE = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 5.2), foamMat);
   fPromE.rotation.x = -Math.PI / 2;
   fPromE.position.set(SEA_OX - 0.15, -0.31, 8.3);
   seaFoamStrips.push(fQuay, fPromS, fPromE);
   seaStaticEnvGroup.add(fQuay, fPromS, fPromE);
 
-  // 4. Classic Red & White Striped LEGO Harbor Lighthouse + Rocky Breakwater Jetty!
+  // 4. Classic Red & White Striped LEGO Harbor Lighthouse + Rocky Breakwater Jetty (cleanly inside harbor waters!)
   const lhGroup = new THREE.Group();
   const rockMat = getMat('#64748b', { roughness: 0.88 });
   const rock = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.9, 0.92, 9), rockMat);
   rock.position.y = 0.06;
   rock.castShadow = true;
-  // Rocky breakwater jetty stones extending West from Lighthouse islet
-  [[-3.0, 0.2, 1.3], [-5.2, -0.1, 1.15], [-7.4, 0.3, 1.05], [2.4, 0.5, 0.9]].forEach(([rx, rz, rr]) => {
+  // Rocky breakwater jetty stones extending cleanly in harbor water (never touching Intl runway!)
+  [[-2.5, 0.2, 1.25], [-4.2, -0.1, 1.05], [2.4, 0.5, 0.9]].forEach(([rx, rz, rr]) => {
     const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), rockMat);
     boulder.scale.set(1.2, 0.62, 1.1);
     boulder.position.set(rx, 0.08, rz);
@@ -16476,7 +16713,7 @@ function buildSeaStaticEnvironment() {
   });
   seaLighthouseBeacon.position.y = 5.84;
   lhGroup.add(rock, gallery, lantern, lhRoof, seaLighthouseBeacon);
-  lhGroup.position.set(SEA_OX - 15.8, -0.35, 14.8);
+  lhGroup.position.set(SEA_OX - 14.5, -0.35, 14.8);
   seaStaticEnvGroup.add(lhGroup);
 
   // 5. Bobbing Marine Channel Buoys & Twin Harbor Entrance Steel Beacon Towers!
@@ -16643,9 +16880,29 @@ function rebuildSeaPortShell(animatePop = false) {
   quayHazard.position.set(quayCx, 0.036, 6.42);
   seaWarehouseShellGroup.add(quaySlab, quayDeck, quayHazard);
 
-  // Outer LEGO Walls
+  // Outer LEGO Walls (West wall opens a connecting archway at z = -6.5 when Intl Air Base is unlocked!)
   addLegoWallTo(seaWarehouseShellGroup, cx, minZ - 0.1, w + 0.4, 2.7, 0.5, true, tierTrimMat);
-  addLegoWallTo(seaWarehouseShellGroup, minX - 0.1, cz, 0.5, 2.5, d, false, tierTrimMat);
+  if (state.intlUnlocked && state.seaUnlocked) {
+    const westNorthLen = Math.max(0.5, -8.6 - minZ);
+    const westSouthLen = Math.max(0.5, maxZ - -4.4);
+    addLegoWallTo(seaWarehouseShellGroup, minX - 0.1, (minZ + -8.6) / 2, 0.5, 2.5, westNorthLen, false, tierTrimMat);
+    addLegoWallTo(seaWarehouseShellGroup, minX - 0.1, (-4.4 + maxZ) / 2, 0.5, 2.5, westSouthLen, false, tierTrimMat);
+    const airArchMat = getMat('#f59e0b', { roughness: 0.25, metalness: 0.35 });
+    const airBeam = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 4.4), wallWhiteMat);
+    airBeam.position.set(minX - 0.1, 2.32, -6.5);
+    const airBeamTop = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 4.46), airArchMat);
+    airBeamTop.position.set(minX - 0.1, 2.64, -6.5);
+    const airArchSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.44),
+      new THREE.MeshBasicMaterial({ map: createDockSignTexture('← AIR CARGO') })
+    );
+    airArchSign.userData.disposeMat = true;
+    airArchSign.rotation.y = Math.PI / 2;
+    airArchSign.position.set(minX + 0.2, 2.32, -6.5);
+    seaWarehouseShellGroup.add(airBeam, airBeamTop, airArchSign);
+  } else {
+    addLegoWallTo(seaWarehouseShellGroup, minX - 0.1, cz, 0.5, 2.5, d, false, tierTrimMat);
+  }
   addLegoWallTo(seaWarehouseShellGroup, maxX + 0.1, cz, 0.5, 2.5, d, false, tierTrimMat);
   // Front-left walls framing ENTRANCE (SEA_OX - 9.0) & EXIT (SEA_OX - 2.8)
   addLegoWallTo(seaWarehouseShellGroup, SEA_OX - 15.55, maxZ, 9.9, 2.1, 0.45, true, tierTrimMat);
@@ -16742,8 +16999,9 @@ function rebuildSeaPortShell(animatePop = false) {
       }
     }
   }
-  // West Wall Brass Ship's Portholes & Lifebuoy (mounted above Lounge furniture — zero floor obstruction!)
-  [-6.8, -1.5, 2.2].forEach((wz, wi) => {
+  // West Wall Brass Ship's Portholes & Lifebuoy (skip archway zone z in [-8.6, -4.4] when connected to Intl!)
+  const westPortholeZs = state.intlUnlocked && state.seaUnlocked ? [-1.5, 2.2] : [-6.8, -1.5, 2.2];
+  westPortholeZs.forEach((wz, wi) => {
     const phRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.075, 10, 20), brassMat);
     phRing.rotation.y = Math.PI / 2;
     phRing.position.set(minX + 0.22, 1.58, wz);
@@ -16751,7 +17009,9 @@ function rebuildSeaPortShell(animatePop = false) {
     phGlass.rotation.y = Math.PI / 2;
     phGlass.position.set(minX + 0.23, 1.58, wz);
     seaWarehouseShellGroup.add(phRing, phGlass);
-    if (wi === 0) addNavalLifebuoy(seaWarehouseShellGroup, minX + 0.24, 1.38, -4.4, Math.PI / 2);
+    if (wi === 0 && !(state.intlUnlocked && state.seaUnlocked)) {
+      addNavalLifebuoy(seaWarehouseShellGroup, minX + 0.24, 1.38, -4.4, Math.PI / 2);
+    }
   });
 
   // Customer ENTRANCE & EXIT Portals + Front-Wall Harbor Dispatch Kiosk & Ship's Bell!
@@ -18074,6 +18334,8 @@ function buildSeaPortShop() {
     },
   });
 
+  // Open Air-to-Sea Concourse Walkway on Intl's East Wall when both branches are unlocked!
+  if (state.intlUnlocked && typeof rebuildIntlEastWall === 'function') rebuildIntlEastWall();
   if (!_isRestoringSave) switchToShop('sea', { fromUnlock: true });
   spawnBurst(SEA_OX + 2.0, 2.0, -1.0, '#22d3ee', 34);
   spawnFloatingText(new THREE.Vector3(SEA_OX + 2.0, 2.5, -1.0), '🚢 SEA PORT LAUNCHED!', '#67e8f9');
@@ -18463,7 +18725,7 @@ function updateSeaPortShop(dt) {
       } else if (ud.phase === 'exitDoor') {
         // Walk perpendicularly straight SOUTH through the open EXIT doorway to Promenade!
         if (moveTowards(c, SEA_OX - 2.8, 6.8, walkSpd * 1.05, dt)) ud.phase = 'leaving';
-      } else if (moveTowards(c, SEA_OX - 22.0, 6.8, walkSpd * 1.1, dt)) {
+      } else if (moveTowards(c, SEA_OX - 18.8, 6.8, walkSpd * 1.1, dt)) {
         disposeCustomer(c);
         seaCustomers.splice(i, 1);
       }
@@ -19012,7 +19274,10 @@ function depositEgyptCash(amount) {
   if (state.egyptClerkUnlocked || IS_SELFTEST || (IS_DEBUG_MODE && debugConfig.autoCollectCash)) {
     state.cash += amount;
     if (state.cash > state.peakCash) state.peakCash = state.cash;
-    if (state.egyptClerkUnlocked) egyptClerkAnimTimer = Math.max(egyptClerkAnimTimer, 0.35);
+    if (state.egyptClerkUnlocked) {
+      egyptClerkAnimTimer = Math.max(egyptClerkAnimTimer, 0.35);
+      spawnCashPickupShow(EGYPT_CASH_DESK.stackX + 0.12, 1.15, EGYPT_CASH_DESK.stackZ + 0.1, Math.min(amount, 260), '#ffbe0b', '#FFBE0B');
+    }
     return;
   }
   EGYPT_CASH_DESK.amount += amount;
@@ -21113,7 +21378,10 @@ function depositGreeceCash(amount) {
   if (state.greeceClerkUnlocked || IS_SELFTEST || (IS_DEBUG_MODE && debugConfig.autoCollectCash)) {
     state.cash += amount;
     if (state.cash > state.peakCash) state.peakCash = state.cash;
-    if (state.greeceClerkUnlocked) greeceClerkAnimTimer = Math.max(greeceClerkAnimTimer, 0.35);
+    if (state.greeceClerkUnlocked) {
+      greeceClerkAnimTimer = Math.max(greeceClerkAnimTimer, 0.35);
+      spawnCashPickupShow(GREECE_CASH_DESK.stackX + 0.12, 1.15, GREECE_CASH_DESK.stackZ + 0.1, Math.min(amount, 260), '#3a86ff', '#FFE600');
+    }
     return;
   }
   GREECE_CASH_DESK.amount += amount;
@@ -24047,12 +24315,18 @@ var ACHIEVEMENTS = [
 let achToastTimer = null;
 function showAchievementToast(ach) {
   if (!achToastEl) return;
-  achToastEl.textContent = `🏆 Unlocked: ${ach.icon} ${ach.title} (+$${ach.reward.toLocaleString('en-US')}) — Click to Claim!`;
+  if (sysToastEl) {
+    sysToastEl.style.display = 'none';
+    sysToastEl.classList.remove('clickable');
+    _sysToastOnClick = null;
+  }
+  const rawAchMsg = `🏆 ${ach.icon} ${ach.title} (+$${ach.reward.toLocaleString('en-US')}) — Tap!`;
+  achToastEl.textContent = typeof trUI === 'function' ? trUI(rawAchMsg) : rawAchMsg;
   achToastEl.style.display = 'block';
   if (achToastTimer) clearTimeout(achToastTimer);
   achToastTimer = setTimeout(() => {
     achToastEl.style.display = 'none';
-  }, 4500);
+  }, 3200);
 }
 
 function checkAchievements() {
@@ -25502,6 +25776,8 @@ if (btnTrailerClose) btnTrailerClose.addEventListener('click', () => skipPadTrai
 // SOUND TOGGLE, PAUSE MENU & SETTINGS (CrazyGames QA Compliant)
 // =====================================================================
 const btnSoundToggle = document.getElementById('btn-sound-toggle');
+const hubSoundLabelEl = document.getElementById('hub-sound-label');
+const hubSoundBadgeEl = document.getElementById('hub-sound-badge');
 const btnPauseMenu = document.getElementById('btn-pause-menu');
 const pauseModal = document.getElementById('pause-modal');
 const btnPauseClose = document.getElementById('btn-pause-close');
@@ -25525,7 +25801,17 @@ let resetConfirmTimer = null;
 function updateSettingsUI() {
   const effectiveMuted = userSettings.muted || CrazySDK.platformMuted;
   if (btnSoundToggle) {
-    btnSoundToggle.textContent = trUI(effectiveMuted ? 'Muted' : 'Sound');
+    btnSoundToggle.classList.toggle('muted', effectiveMuted);
+    if (hubSoundLabelEl) {
+      hubSoundLabelEl.textContent = trUI(effectiveMuted ? '🔇 Muted' : '🔊 Sound');
+    }
+    if (hubSoundBadgeEl) {
+      hubSoundBadgeEl.textContent = trUI(
+        CrazySDK.platformMuted ? '[MUTED]' : effectiveMuted ? '[OFF]' : '[ON]'
+      );
+    } else {
+      btnSoundToggle.textContent = trUI(effectiveMuted ? 'Muted' : 'Sound');
+    }
     btnSoundToggle.title = CrazySDK.platformMuted
       ? (IS_NATIVE_CAPACITOR ? 'Muted by System' : 'Muted by CrazyGames')
       : effectiveMuted
@@ -25635,7 +25921,12 @@ function togglePauseMenu() {
   setPaused(!state.paused);
 }
 
-if (btnSoundToggle) btnSoundToggle.addEventListener('click', toggleUserMute);
+if (btnSoundToggle) {
+  btnSoundToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleUserMute();
+  });
+}
 if (btnPauseMenu) btnPauseMenu.addEventListener('click', () => setPaused(true));
 if (btnPauseClose) btnPauseClose.addEventListener('click', () => setPaused(false));
 if (btnPauseResume) btnPauseResume.addEventListener('click', () => setPaused(false));
@@ -26763,9 +27054,7 @@ function awardRetentionStamps(amount, sourceLabel = '') {
     (ms) => prevStamps < ms.stamps && retentionState.stamps >= ms.stamps && !retentionState.weeklyClaimed.includes(ms.stamps)
   );
   if (newlyReady) {
-    showSysToast(`🎫 ${retentionState.stamps} Stamps! Claim ${newlyReady.icon} ${newlyReady.label} in Missions!`, 3400);
-  } else if (sourceLabel) {
-    showSysToast(`🎫 +${amount} Golden Stamp from ${sourceLabel} (${retentionState.stamps}/12)`, 2400);
+    showSysToast(`🎫 ${retentionState.stamps} Stamps! Claim ${newlyReady.icon} ${newlyReady.label} in Missions!`, 3000);
   }
   updateHUD();
 }
@@ -26847,9 +27136,9 @@ function onRetentionHappyCustomer() {
   }
 }
 
-// --- 1) REAL-TIME OFFLINE EARNINGS VAULT (ALL 5 HUBS!) ---
+// --- 1) REAL-TIME OFFLINE EARNINGS VAULT (ALL 5 HUBS — BALANCED!) ---
 function calcOfflineEarnings(elapsedSec) {
-  const capHours = 4 + (state.intlUnlocked ? 2 : 0) + (state.seaUnlocked ? 2 : 0) + (state.egyptUnlocked ? 2 : 0) + (state.greeceUnlocked ? 2 : 0);
+  const capHours = 3 + (state.intlUnlocked ? 1 : 0) + (state.seaUnlocked ? 1 : 0) + (state.egyptUnlocked ? 1 : 0) + (state.greeceUnlocked ? 1 : 0);
   const capSec = capHours * 3600;
   const effectiveSec = Math.max(0, Math.min(elapsedSec, capSec));
   const mins = effectiveSec / 60;
@@ -26859,14 +27148,14 @@ function calcOfflineEarnings(elapsedSec) {
     0
   );
   const domPerMin = Math.max(
-    8,
+    2,
     Math.round(
       domBase *
-        0.24 *
+        0.045 *
         (1 +
-          (state.conveyorUnlocked ? 0.35 : 0) +
-          (state.helperUnlocked ? 0.25 : 0) +
-          (state.autoLoaderUnlocked ? 0.45 : 0))
+          (state.conveyorUnlocked ? 0.15 : 0) +
+          (state.helperUnlocked ? 0.1 : 0) +
+          (state.autoLoaderUnlocked ? 0.2 : 0))
     )
   );
 
@@ -26877,11 +27166,11 @@ function calcOfflineEarnings(elapsedSec) {
       0
     );
     intlPerMin = Math.max(
-      36,
+      6,
       Math.round(
         intlBase *
-          0.22 *
-          (1 + (state.intlConveyorUnlocked ? 0.35 : 0) + (state.intlAutoLoaderUnlocked ? 0.45 : 0))
+          0.04 *
+          (1 + (state.intlConveyorUnlocked ? 0.15 : 0) + (state.intlAutoLoaderUnlocked ? 0.2 : 0))
       )
     );
   }
@@ -26893,11 +27182,11 @@ function calcOfflineEarnings(elapsedSec) {
       0
     );
     seaPerMin = Math.max(
-      64,
+      10,
       Math.round(
         seaBase *
-          0.16 *
-          (1 + (state.seaConveyorUnlocked ? 0.35 : 0) + (state.seaAutoLoaderUnlocked ? 0.45 : 0))
+          0.03 *
+          (1 + (state.seaConveyorUnlocked ? 0.15 : 0) + (state.seaAutoLoaderUnlocked ? 0.2 : 0))
       )
     );
   }
@@ -26909,11 +27198,11 @@ function calcOfflineEarnings(elapsedSec) {
       0
     );
     egyptPerMin = Math.max(
-      110,
+      18,
       Math.round(
         egyptBase *
-          0.15 *
-          (1 + (state.egyptConveyorUnlocked ? 0.35 : 0) + (state.egyptAutoLoaderUnlocked ? 0.45 : 0))
+          0.028 *
+          (1 + (state.egyptConveyorUnlocked ? 0.15 : 0) + (state.egyptAutoLoaderUnlocked ? 0.2 : 0))
       )
     );
   }
@@ -26925,21 +27214,21 @@ function calcOfflineEarnings(elapsedSec) {
       0
     );
     greecePerMin = Math.max(
-      180,
+      28,
       Math.round(
         greeceBase *
-          0.15 *
-          (1 + (state.greeceConveyorUnlocked ? 0.35 : 0) + (state.greeceAutoLoaderUnlocked ? 0.45 : 0))
+          0.028 *
+          (1 + (state.greeceConveyorUnlocked ? 0.15 : 0) + (state.greeceAutoLoaderUnlocked ? 0.2 : 0))
       )
     );
   }
 
   const revMult = getGlobalRevenueMult();
-  const domCash = Math.max(10, Math.round(domPerMin * mins * revMult));
-  const intlCash = state.intlUnlocked ? Math.max(25, Math.round(intlPerMin * mins * revMult)) : 0;
-  const seaCash = state.seaUnlocked ? Math.max(40, Math.round(seaPerMin * mins * revMult)) : 0;
-  const egyptCash = state.egyptUnlocked ? Math.max(70, Math.round(egyptPerMin * mins * revMult)) : 0;
-  const greeceCash = state.greeceUnlocked ? Math.max(110, Math.round(greecePerMin * mins * revMult)) : 0;
+  const domCash = Math.max(5, Math.round(domPerMin * mins * revMult));
+  const intlCash = state.intlUnlocked ? Math.max(10, Math.round(intlPerMin * mins * revMult)) : 0;
+  const seaCash = state.seaUnlocked ? Math.max(15, Math.round(seaPerMin * mins * revMult)) : 0;
+  const egyptCash = state.egyptUnlocked ? Math.max(25, Math.round(egyptPerMin * mins * revMult)) : 0;
+  const greeceCash = state.greeceUnlocked ? Math.max(40, Math.round(greecePerMin * mins * revMult)) : 0;
   const total = domCash + intlCash + seaCash + egyptCash + greeceCash;
   return {
     elapsedSec,
@@ -26963,7 +27252,7 @@ function calcOfflineEarnings(elapsedSec) {
 function openOfflineModalForSeconds(elapsedSec, isDebug = false) {
   if (!offlineModal) return false;
   const data = calcOfflineEarnings(elapsedSec);
-  if (!isDebug && data.total < 15) return false;
+  if (!isDebug && data.total < 8) return false;
   _offlinePending = data;
   touchRetentionLastActive();
 
@@ -26973,12 +27262,10 @@ function openOfflineModalForSeconds(elapsedSec, isDebug = false) {
   if (offlineTotalEl) offlineTotalEl.textContent = `+$${data.total.toLocaleString('en-US')}`;
   if (offlineCapFillEl) offlineCapFillEl.style.width = `${data.capPct}%`;
   if (offlineCapHintEl) {
-    if (state.intlUnlocked && state.seaUnlocked) {
-      offlineCapHintEl.textContent = '🌟 Max 8h Imperial Vault unlocked across all 3 hubs!';
-    } else if (state.intlUnlocked) {
-      offlineCapHintEl.textContent = '🚢 Unlock Sea Port Terminal to boost Vault Cap from 6h → 8h!';
+    if (state.intlUnlocked && state.seaUnlocked && state.egyptUnlocked && state.greeceUnlocked) {
+      offlineCapHintEl.textContent = '🌟 Max Imperial Vault unlocked across all 5 hubs!';
     } else {
-      offlineCapHintEl.textContent = '✈️ Unlock Intl. Air Base (+2h) & 🚢 Sea Port (+2h) for up to 8h Vault Cap!';
+      offlineCapHintEl.textContent = '🔓 Unlock more hubs (+1h each) to grow your vault cap!';
     }
   }
   if (offlineBreakdownEl) {
@@ -26988,11 +27275,11 @@ function openOfflineModalForSeconds(elapsedSec, isDebug = false) {
         <span class="offline-hub-amt">+$${data.domCash.toLocaleString('en-US')}</span>
       </div>
       <div class="offline-hub-row${state.intlUnlocked ? '' : ' locked'}">
-        <span>✈️ Intl. Air Base ${state.intlUnlocked ? `<small style="color:#4B5563;">($${data.intlPerMin}/min)</small>` : '<small>(Unlock for +2h Cap!)</small>'}</span>
+        <span>✈️ Intl. Air Base ${state.intlUnlocked ? `<small style="color:#4B5563;">($${data.intlPerMin}/min)</small>` : '<small>(+1h Cap)</small>'}</span>
         <span class="offline-hub-amt">${state.intlUnlocked ? `+$${data.intlCash.toLocaleString('en-US')}` : '🔒 Locked'}</span>
       </div>
       <div class="offline-hub-row${state.seaUnlocked ? '' : ' locked'}">
-        <span>🚢 Sea Port Terminal ${state.seaUnlocked ? `<small style="color:#4B5563;">($${data.seaPerMin}/min)</small>` : '<small>(Unlock for +2h Cap!)</small>'}</span>
+        <span>🚢 Sea Port Terminal ${state.seaUnlocked ? `<small style="color:#4B5563;">($${data.seaPerMin}/min)</small>` : '<small>(+1h Cap)</small>'}</span>
         <span class="offline-hub-amt">${state.seaUnlocked ? `+$${data.seaCash.toLocaleString('en-US')}` : '🔒 Locked'}</span>
       </div>
       ${state.egyptUnlocked ? `<div class="offline-hub-row"><span>🏺 Ancient Egypt Temple <small style="color:#4B5563;">($${data.egyptPerMin}/min)</small></span><span class="offline-hub-amt">+$${data.egyptCash.toLocaleString('en-US')}</span></div>` : ''}
@@ -27596,6 +27883,7 @@ function saveEmpireProgress(force = false) {
     elapsed: Math.round(elapsed),
     lastSavedAt: Date.now(),
     activeShop: state.activeShop,
+    mapUnlockNotified: { ...(state.mapUnlockNotified || {}) },
     purchaseLog: state.purchaseLog.slice(),
   };
   try {
@@ -27652,13 +27940,19 @@ function restoreEmpireProgress() {
         }
         continue;
       }
-      // Match exact pad by (x, z, label) first, then exact (x, z), then scoped legacy label fallbacks!
+      // Match exact pad by (x, z, label) first, then legacy Sea Port offset (old SEA_OX=140 -> new SEA_OX=90, dx=-500), then exact (x, z), then scoped fallbacks!
+      const legacySeaX = typeof entry.x === 'number' && entry.x >= 1150 && entry.x <= 1750 ? entry.x - 500 : null;
       let pad = pads.find(
         (p) => p.active && Math.round(p.x * 10) === entry.x && Math.round(p.z * 10) === entry.z && p.label === entry.l
       );
+      if (!pad && legacySeaX !== null) {
+        pad = pads.find(
+          (p) => p.active && Math.round(p.x * 10) === legacySeaX && Math.round(p.z * 10) === entry.z && p.label === entry.l
+        );
+      }
       if (!pad && typeof entry.x === 'number' && typeof entry.z === 'number') {
         pad = pads.find(
-          (p) => p.active && Math.round(p.x * 10) === entry.x && Math.round(p.z * 10) === entry.z
+          (p) => p.active && (Math.round(p.x * 10) === entry.x || (legacySeaX !== null && Math.round(p.x * 10) === legacySeaX)) && Math.round(p.z * 10) === entry.z
         );
       }
       if (!pad && entry.l && (entry.l.startsWith('STAFF') || entry.l.startsWith('OPS '))) {
@@ -27741,6 +28035,9 @@ function restoreEmpireProgress() {
     if (typeof snap.cycleRevenue === 'number') state.cycleRevenue = Math.max(0, snap.cycleRevenue);
     if (typeof snap.elapsed === 'number') elapsed = Math.max(0, snap.elapsed);
     if (typeof snap.lastSavedAt === 'number') _restoredLastSavedAt = snap.lastSavedAt;
+    if (snap.mapUnlockNotified && typeof snap.mapUnlockNotified === 'object') {
+      state.mapUnlockNotified = { ...snap.mapUnlockNotified };
+    }
 
     if (typeof CASH_DESK !== 'undefined' && typeof snap.deskCash === 'number' && snap.deskCash > 0) {
       CASH_DESK.amount = snap.deskCash;
@@ -28154,7 +28451,6 @@ function triggerMiniEvent(forcedType = null) {
     const vipCust = spawnVipCorporateCustomer();
     _activeMiniEvent = { type: 'vip_customer', customer: vipCust, timer: 45, maxTimer: 45 };
     updateMiniEventBanner('vip', '💎 VIP CORPORATE CLIENT ARRIVING! Serve for 3× Cash + 5⭐ Brand!', 100);
-    showSysToast('💎 VIP Corporate Client entering Domestic Hub! (3× Cash + 5⭐ Brand)', 3400);
   } else if (chosen === 'scanner_fix') {
     const reward = Math.max(45, Math.round(calcBillAmount() * 0.45 * getGlobalRevenueMult()));
     _activeMiniEvent = { type: 'scanner_fix', timer: 35, maxTimer: 35, fixProgress: 0, fixNeeded: 0.8, reward };
@@ -28250,7 +28546,7 @@ function updateMiniEvents(dt, rawDt) {
     updateMiniEventBanner('vip', '💎 VIP CORPORATE CLIENT INSIDE! Serve at Counter for 3× Cash + 5⭐!', pct);
   } else if (ev.type === 'scanner_fix') {
     if (!state.conveyorUnlocked || ev.timer <= 0) {
-      completeMiniEvent('🔧 Scanner Auto-Reset — Conveyor Speed Restored!');
+      completeMiniEvent(null);
       return;
     }
     // Flash scanner arch crimson/amber & emit sparks
@@ -28294,7 +28590,7 @@ function updateMiniEvents(dt, rawDt) {
   } else if (ev.type === 'vehicle_breakdown') {
     const c = ev.courier;
     if (!c || !couriers.includes(c) || ev.timer <= 0) {
-      completeMiniEvent('🔧 Roadside Assist — Vehicle Back Online!');
+      completeMiniEvent(null);
       return;
     }
     const vx = c.mesh.position.x;
@@ -28335,7 +28631,7 @@ function updateMiniEvents(dt, rawDt) {
     }
   } else if (ev.type === 'flash_order') {
     if (ev.timer <= 0) {
-      completeMiniEvent('⏱️ Flash Order expired — another rush will arrive soon!');
+      completeMiniEvent(null);
       return;
     }
     const pct = (ev.shipped / ev.target) * 100;
@@ -28347,228 +28643,7 @@ function updateMiniEvents(dt, rawDt) {
   }
 }
 
-// --- 2B) EYE-CATCHING GROUND AIRPLANE / SHIP HUB EXPANSION BEACON (RIGHT SIDE OF MAP) ---
-let _nextHubBeacon = null;
-
-function ensureNextHubFloorBeacon() {
-  if (_nextHubBeacon) return _nextHubBeacon;
-
-  const group = new THREE.Group();
-  const bx = 18.8;
-  const bz = 0.0;
-  group.position.set(bx, 0.03, bz);
-
-  // Outer glowing pad disc (distinct electric sky-blue / gold runway aesthetic)
-  const baseMat = new THREE.MeshBasicMaterial({
-    color: '#0ea5e9',
-    transparent: true,
-    opacity: 0.32,
-    side: THREE.DoubleSide,
-  });
-  const baseDisc = new THREE.Mesh(new THREE.CircleGeometry(1.75, 36), baseMat);
-  baseDisc.rotation.x = -Math.PI / 2;
-  group.add(baseDisc);
-
-  // Crisp outer border ring
-  const borderMat = new THREE.MeshBasicMaterial({
-    color: '#facc15',
-    transparent: true,
-    opacity: 0.95,
-    side: THREE.DoubleSide,
-  });
-  const borderRing = new THREE.Mesh(new THREE.RingGeometry(1.62, 1.82, 36), borderMat);
-  borderRing.rotation.x = -Math.PI / 2;
-  borderRing.position.y = 0.01;
-  group.add(borderRing);
-
-  // Expanding pulse ripple ring
-  const pulseMat = new THREE.MeshBasicMaterial({
-    color: '#38bdf8',
-    transparent: true,
-    opacity: 0.75,
-    side: THREE.DoubleSide,
-  });
-  const pulseRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.72, 36), pulseMat);
-  pulseRing.rotation.x = -Math.PI / 2;
-  pulseRing.position.y = 0.015;
-  group.add(pulseRing);
-
-  // Subtle vertical light pillar to draw the eye across the map
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: '#38bdf8',
-    transparent: true,
-    opacity: 0.12,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 3.6, 24, 1, true), beamMat);
-  beam.position.y = 1.8;
-  group.add(beam);
-
-  // 3D Stylized Airplane Emblem (Stage 1: Air Cargo Hub)
-  const planeGroup = new THREE.Group();
-  const planeBodyMat = getMat('#f8fafc', { roughness: 0.25, metalness: 0.25 });
-  const planeAccentMat = getMat('#0284c7', { roughness: 0.25, metalness: 0.35 });
-  const planeGoldMat = getMat('#facc15', { roughness: 0.2, metalness: 0.6 });
-
-  const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 1.85, 10), planeBodyMat);
-  fuselage.rotation.z = Math.PI / 2;
-  planeGroup.add(fuselage);
-
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 10), planeGoldMat);
-  nose.rotation.z = -Math.PI / 2;
-  nose.position.x = 1.15;
-  planeGroup.add(nose);
-
-  const mainWing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 2.35), planeAccentMat);
-  mainWing.position.set(0.1, 0, 0);
-  planeGroup.add(mainWing);
-
-  const tailWing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.85), planeAccentMat);
-  tailWing.position.set(-0.78, 0.06, 0);
-  planeGroup.add(tailWing);
-
-  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.07), planeGoldMat);
-  tailFin.position.set(-0.76, 0.24, 0);
-  planeGroup.add(tailFin);
-
-  planeGroup.position.y = 0.55;
-  group.add(planeGroup);
-
-  // 3D Stylized Cargo Ship Emblem (Stage 2: Sea Port Hub)
-  const shipGroup = new THREE.Group();
-  const hullMat = getMat('#1d4ed8', { roughness: 0.35, metalness: 0.2 });
-  const deckMat = getMat('#f8fafc', { roughness: 0.3 });
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.36, 0.78), hullMat);
-  shipGroup.add(hull);
-  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.55, 4), hullMat);
-  bow.rotation.z = -Math.PI / 2;
-  bow.rotation.y = Math.PI / 4;
-  bow.position.set(1.08, 0, 0);
-  shipGroup.add(bow);
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.62), deckMat);
-  bridge.position.set(-0.48, 0.38, 0);
-  shipGroup.add(bridge);
-  const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.28), planeGoldMat);
-  c1.position.set(0.22, 0.3, -0.16);
-  shipGroup.add(c1);
-  const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.28), getMat('#ef4444', { roughness: 0.35 }));
-  c2.position.set(0.22, 0.3, 0.16);
-  shipGroup.add(c2);
-  shipGroup.position.y = 0.48;
-  shipGroup.visible = false;
-  group.add(shipGroup);
-
-  group.visible = false;
-  scene.add(group);
-
-  _nextHubBeacon = {
-    group,
-    x: bx,
-    z: bz,
-    baseMat,
-    borderMat,
-    pulseRing,
-    pulseMat,
-    beamMat,
-    planeGroup,
-    shipGroup,
-    labelSprite: null,
-    labelKey: '',
-    armed: true,
-    stage: null,
-  };
-  return _nextHubBeacon;
-}
-
-function updateNextHubFloorBeacon(dt, rawDt) {
-  // Show right after East Wing expansion: Stage 1 = Air Cargo Hub, Stage 2 = Sea Port Hub
-  let stage = null;
-  if (state.eastExpanded && !state.intlUnlocked) {
-    stage = 'intl';
-  } else if (state.eastExpanded && state.intlUnlocked && !state.seaUnlocked) {
-    stage = 'sea';
-  }
-
-  if (!stage || state.activeShop !== 'domestic') {
-    if (_nextHubBeacon && _nextHubBeacon.group.visible) {
-      _nextHubBeacon.group.visible = false;
-      _nextHubBeacon.armed = true;
-    }
-    return;
-  }
-
-  const b = ensureNextHubFloorBeacon();
-  b.group.visible = true;
-  b.stage = stage;
-
-  const isIntl = stage === 'intl';
-  b.planeGroup.visible = isIntl;
-  b.shipGroup.visible = !isIntl;
-
-  const canBuyNow = isIntl
-    ? isIntlMilestoneReady() && state.cash >= INTL_UNLOCK_COST
-    : isSeaMilestoneReady() && state.cash >= SEA_UNLOCK_COST;
-
-  // Color & pulse animation
-  const accentHex = canBuyNow ? '#22c55e' : isIntl ? '#38bdf8' : '#06b6d4';
-  b.baseMat.color.set(accentHex);
-  b.beamMat.color.set(accentHex);
-  b.pulseMat.color.set(canBuyNow ? '#4ade80' : '#facc15');
-  b.borderMat.color.set(canBuyNow ? '#4ade80' : '#facc15');
-
-  const wave = (elapsed * 0.85) % 1;
-  const s = 1 + wave * 0.55;
-  b.pulseRing.scale.set(s, s, 1);
-  b.pulseMat.opacity = (1 - wave) * 0.8;
-
-  // Gentle hover + rotation for the 3D airplane / ship emblem
-  const iconGrp = isIntl ? b.planeGroup : b.shipGroup;
-  iconGrp.position.y = (isIntl ? 0.58 : 0.5) + Math.sin(elapsed * 3.2) * 0.1;
-  iconGrp.rotation.y = elapsed * 0.9;
-  if (isIntl) iconGrp.rotation.z = Math.sin(elapsed * 2.4) * 0.08;
-
-  if (b.labelSprite) b.labelSprite.position.y = 2.35 + Math.sin(elapsed * 3.5) * 0.08;
-
-  // Update label text only when state/language changes
-  const rawLbl = isIntl
-    ? canBuyNow
-      ? '✈️ UNLOCK AIR CARGO NOW!'
-      : '✈️ AIR CARGO HUB! • STEP TO VIEW'
-    : canBuyNow
-      ? '🚢 UNLOCK SEA PORT NOW!'
-      : '🚢 SEA PORT HUB! • STEP TO VIEW';
-  const lblKey = `${userSettings.lang}|${rawLbl}|${canBuyNow}`;
-  if (b.labelKey !== lblKey) {
-    b.labelKey = lblKey;
-    const translated = typeof translateText === 'function' ? translateText(rawLbl) : rawLbl;
-    updateReusableLabelSprite(b, translated, canBuyNow ? '#22c55e' : '#0284c7', b.group);
-    if (b.labelSprite) {
-      b.labelSprite.scale.set(3.5, 0.8, 1);
-      b.labelSprite.position.set(0, 2.35, 0);
-    }
-  }
-
-  // Player step-on detection
-  const dist = Math.hypot(player.position.x - b.x, player.position.z - b.z);
-  if (dist <= 1.85) {
-    if (b.armed && !state.paused && !state.adActive && !state.bankrupt) {
-      b.armed = false;
-      endJoystick();
-      playTone(880, 0.14, 'triangle', 0.11);
-      spawnBurst(b.x, 1.2, b.z, canBuyNow ? '#4ade80' : '#38bdf8', 18);
-      if (isIntl) {
-        renderIntlModal();
-        if (intlModal) intlModal.style.display = 'flex';
-      } else {
-        renderSeaModal();
-        if (seaModal) seaModal.style.display = 'flex';
-      }
-    }
-  } else if (dist > 2.35) {
-    b.armed = true;
-  }
-}
+// (Floor airplane/ship hub expansion beacon removed — new map unlocks notify via HUD toast & Hub Menu)
 
 // --- 3) GLOBAL FRANCHISE / PRESTIGE LOOP ---
 function getCurrentFranchiseRegion(offset = 0) {
@@ -28770,13 +28845,12 @@ function spawnSpecialCargoCustomer(forcedType = null) {
   attachPatienceBar(c);
   customers.push(c);
   spawnBurst(-9.0, 1.4, 6.2, cargoType === 'cold' ? '#38bdf8' : '#fb7185', 16);
-  playTone(840, 0.12, 'triangle', 0.1);
-  showSysToast(
-    cargoType === 'cold'
-      ? '🧊 Cold Chain & Fragile VIP Customer arriving! Deliver fast for 2.55× cash!'
-      : '🍷 Fragile Art Cargo Customer arriving! Deliver fast for 2.15× cash!',
-    3200
+  spawnFloatingText(
+    new THREE.Vector3(-9.0, 2.4, 6.2),
+    cargoType === 'cold' ? '🧊 COLD 2.55×' : '🍷 FRAGILE 2.15×',
+    cargoType === 'cold' ? '#38bdf8' : '#fb7185'
   );
+  playTone(840, 0.12, 'triangle', 0.1);
   return c;
 }
 
@@ -28948,11 +29022,11 @@ if (sprintContractPillEl) {
   });
 }
 
-// Cull disconnected hub static environments from frame 1 for smooth mobile/iOS startup FPS
-const _initShowMain = state.activeShop === 'domestic' || state.activeShop === 'intl';
+// Cull disconnected Mythic environments from frame 1 while keeping connected Main Campus (Domestic + Intl + Sea Port) visible together!
+const _initShowMain = state.activeShop === 'domestic' || state.activeShop === 'intl' || state.activeShop === 'sea';
 if (intlRootGroup) intlRootGroup.visible = _initShowMain;
-if (seaStaticEnvGroup) seaStaticEnvGroup.visible = state.activeShop === 'sea';
-if (seaWarehouseShellGroup) seaWarehouseShellGroup.visible = state.activeShop === 'sea';
+if (seaStaticEnvGroup) seaStaticEnvGroup.visible = _initShowMain;
+if (seaWarehouseShellGroup) seaWarehouseShellGroup.visible = _initShowMain;
 if (egyptRootGroup) egyptRootGroup.visible = state.activeShop === 'egypt';
 if (greeceRootGroup) greeceRootGroup.visible = state.activeShop === 'greece';
 

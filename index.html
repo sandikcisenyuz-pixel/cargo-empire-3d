@@ -67,7 +67,14 @@
       --nb-font: 'Space Grotesk', 'Segoe UI', 'Helvetica Neue', system-ui, -apple-system, sans-serif;
       --nb-mono: 'JetBrains Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, ui-monospace, monospace;
     }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
     html, body {
       width: 100%;
       height: 100%;
@@ -196,24 +203,31 @@
     /* === SYSTEM TOAST === */
     #sys-toast {
       position: fixed;
-      top: calc(96px + var(--sat));
+      top: calc(92px + var(--sat));
       left: 50%;
       transform: translateX(-50%);
       background: var(--nb-dark);
       border: var(--nb-b);
       color: var(--nb-yellow);
-      padding: 8px 16px;
+      padding: 7px 14px;
       border-radius: var(--nb-r-md);
       font-weight: 900;
-      font-size: 12.5px;
-      letter-spacing: 0.02em;
+      font-size: 12px;
+      line-height: 1.25;
+      letter-spacing: 0.015em;
       text-transform: uppercase;
-      box-shadow: var(--nb-sh);
+      box-shadow: var(--nb-sh-sm);
       z-index: 85;
       display: none;
-      max-width: 90vw;
+      max-width: min(400px, 86vw);
       text-align: center;
       pointer-events: none;
+    }
+    #sys-toast.clickable {
+      pointer-events: auto;
+      cursor: pointer;
+      background: var(--nb-yellow);
+      color: var(--nb-ink);
     }
 
     /* === PAUSE MODAL === */
@@ -657,14 +671,21 @@
       background: var(--nb-paper);
       color: var(--nb-ink);
     }
-    .ad-btn.lang-menu-btn {
+    .ad-btn.lang-menu-btn,
+    .ad-btn.sound-menu-btn {
       grid-column: 1 / -1;
       flex-direction: row !important;
       align-items: center !important;
       justify-content: space-between !important;
-      min-height: 38px !important;
+      min-height: 36px !important;
       background: var(--nb-parchment);
       color: var(--nb-ink);
+    }
+    .ad-btn.sound-menu-btn {
+      background: var(--nb-green-soft);
+    }
+    .ad-btn.sound-menu-btn.muted {
+      background: var(--nb-red-soft);
     }
     .ad-btn.intl-menu-btn {
       background: var(--nb-parchment);
@@ -915,6 +936,11 @@
       font-size: 10px;
       font-weight: 800;
       opacity: 0.85;
+    }
+    .lv-prefix {
+      font-size: inherit;
+      font-weight: 900;
+      letter-spacing: -0.01em;
     }
 
     .ad-btn.purple {
@@ -2103,27 +2129,32 @@
     /* === BOTTOM-RIGHT MODE BUTTONS === */
     #mode-switch {
       position: fixed;
-      bottom: calc(10px + var(--sab));
-      right: calc(12px + var(--sar));
+      bottom: calc(8px + var(--sab));
+      right: calc(10px + var(--sar));
       z-index: 30;
       display: flex;
-      gap: 7px;
+      gap: 6px;
       align-items: center;
     }
     .mode-btn {
       background: var(--nb-paper);
-      border: var(--nb-b);
+      border: var(--nb-b-sm);
       border-radius: var(--nb-r-sm);
-      padding: 6px 12px;
+      padding: 4px 9px;
+      min-height: 28px;
       color: var(--nb-ink);
       font-weight: 900;
-      font-size: 11.5px;
+      font-size: 10.5px;
       text-transform: uppercase;
       cursor: pointer;
-      box-shadow: var(--nb-sh-sm);
+      box-shadow: var(--nb-sh-xs);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
       transition: transform 0.08s ease, box-shadow 0.08s ease;
     }
-    .mode-btn:hover { background: var(--nb-yellow); transform: translate(-1px, -1px); box-shadow: var(--nb-sh); }
+    .mode-btn:hover { background: var(--nb-yellow); transform: translate(-1px, -1px); box-shadow: var(--nb-sh-sm); }
     .mode-btn:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--nb-ink); }
     .mode-btn.debug-active {
       background: var(--nb-orange);
@@ -2387,21 +2418,23 @@
     }
     #ach-toast {
       position: fixed;
-      top: calc(96px + var(--sat));
+      top: calc(92px + var(--sat));
       left: 50%;
       transform: translateX(-50%);
       background: var(--nb-yellow);
       border: var(--nb-b);
       border-radius: var(--nb-r-md);
-      padding: 7px 15px;
+      padding: 6px 13px;
       color: var(--nb-ink);
       font-weight: 900;
-      font-size: 12.5px;
+      font-size: 12px;
+      line-height: 1.25;
       text-transform: uppercase;
-      box-shadow: var(--nb-sh);
-      z-index: 38;
+      box-shadow: var(--nb-sh-sm);
+      z-index: 86;
       display: none;
       cursor: pointer;
+      max-width: min(380px, 86vw);
       text-align: center;
     }
 
@@ -3368,30 +3401,66 @@
       touch-action: pan-y;
     }
     @media (max-width: 960px), (max-height: 540px) {
-      #hud { padding: calc(6px + var(--sat)) calc(8px + var(--sar)) 6px calc(8px + var(--sal)); gap: 6px; }
+      #hud { padding: calc(5px + var(--sat)) calc(8px + var(--sar)) 5px calc(8px + var(--sal)); gap: 5px; }
       .hud-col { gap: 4px; }
-      .pill { font-size: 13px; padding: 4px 9px 4px 5px; gap: 5px; border-width: 2.5px; box-shadow: var(--nb-sh-sm); }
-      .pill.blue, .pill.amber { font-size: 11px; padding: 4px 8px; }
-      .cash-icon { width: 23px; height: 23px; font-size: 13px; }
-      #cash-pill { font-size: 17px; padding: 5px 12px 5px 6px; gap: 6px; border-width: 2.5px; box-shadow: var(--nb-sh); }
-      .brand-card { min-width: 158px; padding: 4px 8px 4px 5px; gap: 6px; border-width: 2.5px; box-shadow: var(--nb-sh-sm); }
-      .brand-face { width: 30px; height: 30px; font-size: 18px; }
-      .brand-top { font-size: 11px; }
-      .brand-stars { font-size: 13px; }
-      .brand-bar { height: 7px; }
-      .ad-buttons { gap: 6px; }
-      .ad-btn { font-size: 11px; padding: 7px 11px; min-height: 38px; border-width: 2.5px; box-shadow: var(--nb-sh-sm); }
-      #hub-stats-bar { border-width: 2.5px; box-shadow: var(--nb-sh-sm); }
-      .stat-seg { font-size: 11px; padding: 4px 7px; gap: 3px; }
+      .pill { font-size: 12px; padding: 3.5px 8px 3.5px 5px; gap: 4px; border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      .pill.blue, .pill.amber { font-size: 10px; padding: 3px 7px; }
+      .cash-icon { width: 20px; height: 20px; font-size: 12px; border-width: 1.5px; }
+      #cash-pill { font-size: 15px; padding: 4px 10px 4px 5px; gap: 5px; border-width: 2px; box-shadow: var(--nb-sh-sm); }
+      .brand-card { min-width: 136px; padding: 3px 7px 3px 5px; gap: 5px; border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      .brand-face { width: 25px; height: 25px; font-size: 15px; border-width: 1.5px; }
+      .brand-top { font-size: 10px; gap: 4px; }
+      .brand-tier { font-size: 10px; }
+      .brand-flow { font-size: 9.5px; padding: 1px 4px; }
+      .brand-stars { font-size: 11px; }
+      .brand-bar { height: 6px; border-width: 1.5px; }
+      .ad-buttons { gap: 5px; }
+      .ad-btn { font-size: 10.5px; padding: 5px 9px; min-height: 32px; border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      #hub-stats-bar { border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      .stat-seg { font-size: 10.5px; padding: 3px 6.5px; gap: 3px; }
       .stat-lbl { display: none; }
-      #festival-pill { font-size: 10px; padding: 3px 8px; max-width: min(460px, 60vw); }
-      #extras-drawer { top: calc(52px + var(--sat)); right: calc(8px + var(--sar)); width: 312px; }
+      #festival-pill { font-size: 9.5px; padding: 2.5px 7px; max-width: min(300px, 56vw); border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      #festival-pill .fest-tag { font-size: 8.5px; padding: 1px 4px; }
+      #mini-event-banner, #sprint-contract-pill {
+        max-width: min(300px, 64vw);
+        font-size: 10px;
+        padding: 3.5px 8px;
+        gap: 2.5px;
+        border-width: 2px;
+        box-shadow: var(--nb-sh-xs);
+      }
+      .mini-event-bar { min-width: 110px; height: 5px; }
+      #extras-drawer { top: calc(46px + var(--sat)); right: calc(8px + var(--sar)); width: 312px; }
       #upkeep-detail { display: none; }
       #controls-hint { display: none; }
-      #tutorial-card { bottom: calc(10px + var(--sab)); max-width: 356px; padding: 7px 10px; }
-      #bill-banner { bottom: calc(10px + var(--sab)); left: calc(8px + var(--sal)); max-width: 220px; padding: 7px 8px; }
-      #mode-switch { bottom: calc(8px + var(--sab)); right: calc(8px + var(--sar)); gap: 6px; }
-      .mode-btn { min-height: 38px; min-width: 40px; padding: 7px 12px; font-size: 11.5px; display: inline-flex; align-items: center; justify-content: center; }
+      #tutorial-card { bottom: calc(8px + var(--sab)); max-width: 320px; padding: 6px 9px; gap: 7px; border-width: 2px; box-shadow: var(--nb-sh-sm); }
+      #tut-title { font-size: 11px; }
+      #tut-desc { font-size: 10px; }
+      #bill-banner {
+        bottom: calc(8px + var(--sab));
+        left: calc(8px + var(--sal));
+        max-width: 188px;
+        padding: 5px 7px;
+        gap: 4px;
+        font-size: 10px;
+        line-height: 1.2;
+        border-width: 2px;
+        box-shadow: var(--nb-sh-xs);
+      }
+      #bill-banner .bill-breakdown { display: none; }
+      #bill-banner .bill-actions { gap: 4px; }
+      #bill-banner button { padding: 4px 6px; font-size: 9.5px; border-width: 1.5px; min-height: 24px; }
+      #sys-toast, #ach-toast {
+        top: auto;
+        bottom: calc(10px + var(--sab));
+        font-size: 10.5px;
+        padding: 5px 10px;
+        max-width: min(290px, 66vw);
+        border-width: 2px;
+        box-shadow: var(--nb-sh-xs);
+      }
+      #mode-switch { bottom: calc(8px + var(--sab)); right: calc(8px + var(--sar)); gap: 5px; }
+      .mode-btn { min-height: 26px; min-width: 28px; padding: 3px 8px; font-size: 10px; border-width: 2px; box-shadow: var(--nb-sh-xs); display: inline-flex; align-items: center; justify-content: center; }
       #skin-list, #ach-list { max-height: none !important; overflow-y: visible !important; }
       .wheel-card { padding: 22px 18px 16px; }
       .wheel-title { font-size: 18px; margin-bottom: 6px; }
@@ -3418,64 +3487,234 @@
         grid-template-columns: auto 1fr;
         align-items: start;
         column-gap: 6px;
-        row-gap: 5px;
-        padding: calc(6px + var(--sat)) calc(8px + var(--sar)) 4px calc(8px + var(--sal));
+        row-gap: 4px;
+        padding: calc(5px + var(--sat)) calc(7px + var(--sar)) 4px calc(7px + var(--sal));
       }
       #hud > .hud-col:first-child { grid-column: 1; grid-row: 1; }
-      #hud > .ad-buttons { grid-column: 2; grid-row: 1; justify-self: end; flex-wrap: nowrap; gap: 6px; }
+      #hud > .ad-buttons { grid-column: 2; grid-row: 1; justify-self: end; flex-wrap: nowrap; gap: 5px; }
       #hud > .hud-col:nth-child(2) { grid-column: 1 / -1; grid-row: 2; justify-self: center; width: 100%; }
-      #cash-pill { font-size: 16px; padding: 4px 11px 4px 6px; }
-      .brand-card { min-width: 146px; padding: 4px 7px 4px 5px; gap: 5px; }
-      .brand-face { width: 26px; height: 26px; font-size: 16px; }
-      .brand-stars { font-size: 12px; }
-      #expenses-pill { font-size: 10px; padding: 4px 7px !important; }
-      .cycle-pnl { font-size: 9.5px; }
-      .ad-btn { font-size: 11px; padding: 6px 9px; min-height: 38px; }
-      #btn-promo { padding: 6px 8px; }
-      #btn-extras-menu { padding: 6px 10px; }
-      .stat-seg { font-size: 10.5px; padding: 4px 6px; }
-      #festival-pill { max-width: calc(100vw - 18px); font-size: 10px; }
-      #mini-event-banner, #sprint-contract-pill { max-width: calc(100vw - 18px); font-size: 10.5px; padding: 5px 9px; }
+      #cash-pill { font-size: 14.5px; padding: 3.5px 9px 3.5px 5px; }
+      .brand-card { min-width: 130px; padding: 3px 6px 3px 4px; gap: 4px; }
+      .brand-face { width: 24px; height: 24px; font-size: 14px; }
+      .brand-stars { font-size: 11px; }
+      #expenses-pill { font-size: 9.5px; padding: 3px 6px !important; }
+      .cycle-pnl { font-size: 8.5px; padding: 1px 4px; }
+      .ad-btn { font-size: 10px; padding: 5px 8px; min-height: 32px; }
+      #btn-promo { padding: 5px 7px; }
+      #btn-extras-menu { padding: 5px 9px; }
+      .stat-seg { font-size: 10.5px; padding: 3px 6px; }
+      #festival-pill { max-width: min(300px, 86vw); font-size: 9.5px; }
+      #mini-event-banner, #sprint-contract-pill { max-width: min(310px, 88vw); font-size: 10px; padding: 3.5px 8px; }
       #extras-drawer {
-        top: calc(54px + var(--sat));
-        right: calc(8px + var(--sar));
-        width: min(356px, calc(100vw - 16px));
+        top: calc(46px + var(--sat));
+        right: calc(7px + var(--sar));
+        width: min(344px, calc(100vw - 14px));
       }
-      #sys-toast { top: calc(122px + var(--sat)); font-size: 11.5px; padding: 6px 12px; }
-      #tutorial-card { width: 94%; bottom: calc(54px + var(--sab)); }
-      #bill-banner { bottom: calc(138px + var(--sab)); max-width: 245px; z-index: 32; }
+      #sys-toast, #ach-toast {
+        top: auto;
+        bottom: calc(42px + var(--sab));
+        font-size: 10.5px;
+        padding: 5px 10px;
+        max-width: min(300px, 82vw);
+      }
+      #tutorial-card { width: 92%; bottom: calc(42px + var(--sab)); }
+      #bill-banner { bottom: calc(8px + var(--sab)); left: calc(7px + var(--sal)); max-width: 184px; z-index: 32; }
     }
     /* Landscape Phones (e.g. 844x390): Ultra-compact top stack + 3-column Hub Drawer! */
     @media (max-height: 460px) {
-      #hud { padding: calc(4px + var(--sat)) calc(8px + var(--sar)) 4px calc(8px + var(--sal)); gap: 5px; }
+      #hud { padding: calc(4px + var(--sat)) calc(7px + var(--sar)) 4px calc(7px + var(--sal)); gap: 4px; }
       .hud-col { gap: 3px; }
-      #cash-pill { font-size: 15px; padding: 4px 10px 4px 5px; border-width: 2px; box-shadow: var(--nb-sh-sm); }
-      .cash-icon { width: 20px; height: 20px; font-size: 12px; }
-      .brand-card { min-width: 142px; padding: 3px 7px 3px 4px; gap: 5px; border-width: 2px; }
-      .brand-face { width: 24px; height: 24px; font-size: 15px; }
-      .brand-top { font-size: 10.5px; }
-      .brand-stars { font-size: 11.5px; }
-      .brand-bar { height: 6px; }
-      #expenses-pill { font-size: 10px; padding: 3px 7px !important; }
-      .cycle-pnl { font-size: 9.5px; }
+      #cash-pill { font-size: 14px; padding: 3px 9px 3px 4px; border-width: 2px; box-shadow: var(--nb-sh-xs); }
+      .cash-icon { width: 18px; height: 18px; font-size: 11px; }
+      .brand-card { min-width: 126px; padding: 2.5px 6px 2.5px 4px; gap: 4px; border-width: 2px; }
+      .brand-face { width: 22px; height: 22px; font-size: 13px; }
+      .brand-top { font-size: 9.5px; }
+      .brand-tier { font-size: 9.5px; }
+      .brand-stars { font-size: 10.5px; }
+      .brand-bar { height: 5px; }
+      #expenses-pill { font-size: 9.5px; padding: 2.5px 6px !important; }
+      .cycle-pnl { display: none; }
+      #festival-pill { font-size: 9.5px; padding: 2px 7px; max-width: min(330px, 56vw); }
+      body.has-active-event #festival-pill { display: none !important; }
+      #mini-event-banner, #sprint-contract-pill { max-width: min(290px, 48vw); font-size: 10px; padding: 3px 8px; }
       #extras-drawer {
-        top: calc(46px + var(--sat));
-        right: calc(8px + var(--sar));
-        width: min(468px, calc(100vw - 16px));
-        max-height: calc(100vh - 54px - var(--sat) - var(--sab));
+        top: calc(42px + var(--sat));
+        right: calc(7px + var(--sar));
+        width: min(468px, calc(100vw - 14px));
+        max-height: calc(100vh - 50px - var(--sat) - var(--sab));
         padding: 9px;
         gap: 6px;
       }
       .extras-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
       .extras-section-lbl { grid-column: span 3; font-size: 9px; padding: 2px 6px; }
       #extras-drawer .ad-btn,
-      #extras-drawer .ach-btn { min-height: 38px; padding: 5px 7px; font-size: 10.5px; }
-      #extras-drawer .ad-btn.span-2 { grid-column: span 3; min-height: 34px; }
-      #sys-toast { top: calc(58px + var(--sat)); font-size: 11.5px; padding: 5px 12px; }
-      #tutorial-card { bottom: calc(8px + var(--sab)); padding: 6px 9px; max-width: 360px; }
-      #tut-title { font-size: 11.5px; }
-      #tut-desc { font-size: 10px; }
-      #mode-switch { bottom: calc(6px + var(--sab)); right: calc(8px + var(--sar)); }
+      #extras-drawer .ach-btn { min-height: 36px; padding: 5px 7px; font-size: 10.5px; }
+      #extras-drawer .ad-btn.span-2 { grid-column: span 3; min-height: 32px; }
+      #sys-toast, #ach-toast {
+        top: auto;
+        bottom: calc(8px + var(--sab));
+        font-size: 10px;
+        padding: 4px 10px;
+        max-width: min(290px, 56vw);
+      }
+      #tutorial-card { bottom: calc(8px + var(--sab)); padding: 5px 8px; max-width: 310px; }
+      #tut-title { font-size: 11px; }
+      #tut-desc { font-size: 9.5px; }
+      #bill-banner { bottom: calc(7px + var(--sab)); left: calc(7px + var(--sal)); max-width: 178px; padding: 4px 6px; font-size: 9.5px; }
+      #mode-switch { bottom: calc(6px + var(--sab)); right: calc(7px + var(--sar)); }
+    }
+
+    /* === iOS NATIVE MOBILE-TUNED HUD INDICATORS === */
+    body.ios-native #hud {
+      padding: calc(4px + var(--sat)) calc(6px + var(--sar)) 4px calc(6px + var(--sal));
+      gap: 4px;
+    }
+    body.ios-native .hud-col { gap: 3px; }
+    body.ios-native .pill {
+      font-size: 11px;
+      padding: 3px 7px 3px 4px;
+      gap: 4px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .pill.blue,
+    body.ios-native .pill.amber {
+      font-size: 9.5px;
+      padding: 2.5px 6px;
+    }
+    body.ios-native #cash-pill {
+      font-size: 14px;
+      padding: 3px 8px 3px 4px;
+      gap: 5px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .cash-icon {
+      width: 18px;
+      height: 18px;
+      font-size: 11px;
+      border-width: 1.5px;
+    }
+    body.ios-native .brand-card {
+      min-width: 122px;
+      padding: 2.5px 6px 2.5px 4px;
+      gap: 4px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .brand-face {
+      width: 22px;
+      height: 22px;
+      font-size: 13px;
+      border-width: 1.5px;
+    }
+    body.ios-native .brand-top { font-size: 9.5px; gap: 4px; }
+    body.ios-native .brand-tier { font-size: 9.5px; }
+    body.ios-native .brand-stars { font-size: 10.5px; }
+    body.ios-native .brand-bar { height: 5px; border-width: 1.5px; }
+    body.ios-native #expenses-pill {
+      font-size: 9.5px;
+      padding: 2.5px 6px !important;
+      gap: 2px;
+    }
+    body.ios-native .cycle-pnl { font-size: 8.5px; }
+    body.ios-native #debt-warning {
+      font-size: 9.5px;
+      padding: 4px 7px;
+      min-width: 150px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native #hub-stats-bar {
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .stat-seg {
+      font-size: 10px;
+      padding: 3px 6px;
+      gap: 2.5px;
+    }
+    body.ios-native #festival-pill {
+      font-size: 9.5px;
+      padding: 2.5px 7px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+      max-width: min(325px, 78vw);
+    }
+    body.ios-native.has-active-event #festival-pill { display: none !important; }
+    body.ios-native #franchise-hud-chip {
+      font-size: 9.5px;
+      padding: 2.5px 7px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native #mini-event-banner,
+    body.ios-native #sprint-contract-pill {
+      font-size: 10px;
+      padding: 3.5px 8px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+      max-width: min(290px, 74vw);
+    }
+    body.ios-native .mini-event-bar { min-width: 110px; height: 5px; }
+    body.ios-native #bill-banner {
+      bottom: calc(8px + var(--sab));
+      left: calc(6px + var(--sal));
+      max-width: 178px;
+      padding: 4.5px 6.5px;
+      gap: 3.5px;
+      font-size: 9.5px;
+      line-height: 1.2;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native #bill-banner .bill-breakdown { display: none; }
+    body.ios-native #bill-banner button {
+      padding: 3.5px 6px;
+      font-size: 9.5px;
+      min-height: 24px;
+      border-width: 1.5px;
+    }
+    body.ios-native #sys-toast,
+    body.ios-native #ach-toast {
+      top: auto;
+      bottom: calc(10px + var(--sab));
+      font-size: 10px;
+      padding: 4.5px 10px;
+      max-width: min(280px, 64vw);
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .shop-nav-row { gap: 4px; }
+    body.ios-native .shop-tab,
+    body.ios-native .mythic-top-btn {
+      font-size: 9.5px;
+      padding: 3.5px 7px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native .ad-buttons { gap: 4px; }
+    body.ios-native .ad-btn {
+      font-size: 10px;
+      padding: 4.5px 8px;
+      min-height: 30px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
+    }
+    body.ios-native #btn-promo { padding: 4px 7px; }
+    body.ios-native #btn-extras-menu { padding: 4px 8px; }
+    body.ios-native #mode-switch {
+      bottom: calc(6px + var(--sab));
+      right: calc(6px + var(--sar));
+      gap: 4px;
+    }
+    body.ios-native .mode-btn {
+      min-height: 24px;
+      min-width: 26px;
+      padding: 3px 7px;
+      font-size: 9.5px;
+      border-width: 2px;
+      box-shadow: var(--nb-sh-xs);
     }
   </style>
 </head>
@@ -3521,7 +3760,7 @@
       <div id="hub-stats-bar" aria-label="Hub Stats">
         <span id="day-pill" class="stat-seg day"><span id="day-display">☀️ Day 1</span></span>
         <span id="carry-pill" class="stat-seg carry" title="Carrying">📦 <span id="carry-display">0 / 4</span></span>
-        <span id="fleet-pill" class="stat-seg fleet" title="Fleet Level">🚚 <span class="stat-lbl">Lv.</span><span id="fleet-level">1</span></span>
+        <span id="fleet-pill" class="stat-seg fleet" title="Level"><span class="lv-prefix">Lv.</span><span id="fleet-level">1</span></span>
         <span id="shipped-pill" class="stat-seg shipped" title="Total Shipped">📬 <span id="shipped-display">0</span></span>
       </div>
       <button id="festival-pill" title="Today's Cargo Festival & Daily Missions">
@@ -3596,7 +3835,7 @@
         <span>🚢 Sea Port</span> <span id="sea-menu-badge">[🔒 REQS]</span>
       </button>
       <button id="btn-franchise-menu" class="ad-btn franchise-menu-btn">
-        <span>🌍 Franchise HQ</span> <span id="franchise-menu-badge">[🔒 LV.25]</span>
+        <span>🌍 Franchise HQ</span> <span id="franchise-menu-badge">[🔒 LV.75]</span>
       </button>
 
       <div class="extras-section-lbl">✨ Mythic Temples (Special Realms)</div>
@@ -3612,6 +3851,9 @@
       </button>
 
       <div class="extras-section-lbl">⚙️ Settings</div>
+      <button id="btn-sound-toggle" class="ad-btn sound-menu-btn" title="Mute / Unmute Sound (M)">
+        <span id="hub-sound-label">🔊 Sound</span> <span id="hub-sound-badge">[ON]</span>
+      </button>
       <button id="btn-hub-lang" class="ad-btn lang-menu-btn">
         <span id="hub-lang-label">🌐 Language</span> <span id="hub-lang-badge">[EN • English]</span>
       </button>
@@ -3636,10 +3878,10 @@
       <h2 class="wheel-title">💰 Welcome Back, Boss!</h2>
       <div id="offline-sub" class="modal-sub">Your Cargo Empire kept shipping while you were away!</div>
       <div class="offline-hero">
-        <div id="offline-away-tag" style="font-family:var(--nb-mono); font-size:11px; font-weight:900; color:var(--nb-ink); margin-bottom:2px;">⏱️ Away: 0m • Vault Cap: 4h</div>
+        <div id="offline-away-tag" style="font-family:var(--nb-mono); font-size:11px; font-weight:900; color:var(--nb-ink); margin-bottom:2px;">⏱️ Away: 0m • Vault Cap: 3h</div>
         <div id="offline-total" class="offline-amount">+$0</div>
         <div class="offline-cap-bar"><div id="offline-cap-fill" class="offline-cap-fill" style="width:0%;"></div></div>
-        <div id="offline-cap-hint" style="font-size:10.5px; font-weight:800; color:var(--nb-ink);">Unlock Intl. Air Base (+2h) &amp; Sea Port (+2h) to grow vault cap up to 8h!</div>
+        <div id="offline-cap-hint" style="font-size:10.5px; font-weight:800; color:var(--nb-ink);">Unlock more hubs (+1h each) to grow your offline vault cap!</div>
       </div>
       <div id="offline-breakdown" class="offline-breakdown"></div>
       <div class="offline-actions">
@@ -4014,7 +4256,6 @@
         <button id="btn-pause-resume" class="resume">▶️ Resume Game</button>
         <button id="btn-setting-tutorial" class="secondary">🧭 Replay Tutorial</button>
         <button id="btn-setting-newrun" class="secondary">🔄 New Run</button>
-        <button id="btn-setting-reset" class="danger" style="grid-column: span 2;">🗑️ Reset All Saved Data</button>
       </div>
     </div>
   </div>
@@ -4076,9 +4317,8 @@
     <pre id="dbg-json-preview"></pre>
   </div>
   <div id="mode-switch">
-    <button id="btn-sound-toggle" class="mode-btn" title="Mute / Unmute Sound (M)">🔊</button>
-    <button id="btn-pause-menu" class="mode-btn" title="Pause &amp; Settings (P / Esc)">⏸️ Pause</button>
-    <button id="btn-mode-toggle" class="mode-btn">🧪 Debug: OFF</button>
+    <button id="btn-pause-menu" class="mode-btn" title="Pause &amp; Settings (P / Esc)">⏸ Pause</button>
+    <button id="btn-mode-toggle" class="mode-btn">Debug: OFF</button>
   </div>
 
   <div id="tutorial-card">
