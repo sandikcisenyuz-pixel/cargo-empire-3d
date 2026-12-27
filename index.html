@@ -3415,6 +3415,10 @@
     }
     #tutorial-card.guide-pop .tut-step-badge { animation:guide-bounce .35s ease-out; }
     @keyframes guide-drag { 0%,100% {transform:translateX(-5px)} 50% {transform:translateX(5px)} }
+    @media (prefers-reduced-motion: no-preference) {
+      #tutorial-card.guide-pop .tut-body { animation:guide-slide .24s ease-out; }
+      @keyframes guide-slide { from { opacity:.35; transform:translateY(6px); } }
+    }
     @keyframes guide-bounce { 40% {transform:scale(1.16); background:#52e89a} }
     @media(max-width:520px) {
       #tutorial-card {bottom:calc(48px + var(--sab)); max-width:390px; padding:7px; gap:7px;}
@@ -4026,7 +4030,7 @@
   </div>
 
   <div id="tutorial-card">
-    <span id="tut-badge" class="tut-step-badge">1 / 8</span>
+    <span id="tut-badge" class="tut-step-badge">1 / 9</span>
     <div class="tut-body" aria-live="polite" aria-atomic="true">
       <div id="tut-title">Take your first steps</div>
       <div id="tut-desc">Drag to walk, or use WASD / arrow keys.</div>

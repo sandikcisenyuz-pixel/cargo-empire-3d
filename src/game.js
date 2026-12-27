@@ -9147,6 +9147,8 @@ function updatePads(dt = 0.016) {
     const distance = Math.hypot(player.position.x - pad.x, player.position.z - pad.z);
     const inside = distance < PAD_RADIUS;
     if (!inside) pad.waitForExit = false;
+    // Visiting a completed tutorial pad must not buy another level.
+    if (inside && guideReview && (pad !== guidePad() || guideVisitOnly(tutStepIdx))) pad.waitForExit = true;
     const onPad = inside && !pad.waitForExit;
     if (!pad.ring.visible) pad.ring.visible = true;
     if (pad.sprite && !pad.sprite.visible) pad.sprite.visible = true;
@@ -12254,7 +12256,7 @@ function updatePlayer(dt) {
     }
     player.rotation.y = smoothAngleLerp(player.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-18 * dt));
     const movedDist = Math.hypot(player.position.x - prevX, player.position.z - prevZ);
-    if (isEarlyOnboardingActive() && tutStepIdx === 0) {
+    if (!tutDone && tutStepIdx === 0 && (guideReview || isEarlyOnboardingActive())) {
       guideMoved += movedDist;
       if (guideMoved >= 0.75) guideEvent(0);
     }
@@ -12274,7 +12276,7 @@ function updatePlayer(dt) {
   // Pick it up on entry, even between the usual timed interactions.
   const firstCollection = tutStepIdx === 4 && isEarlyOnboardingActive();
   const canCollect = CASH_DESK.amount > 0 && atCashier(dropCounter, RECEPTION_ZONE) &&
-    (!isEarlyOnboardingActive() || tutStepIdx >= 4);
+    (!(guideReview || isEarlyOnboardingActive()) || tutStepIdx >= 4);
   actionTimer += dt;
   if (actionTimer < 0.11 && !(firstCollection && canCollect)) return;
   actionTimer = 0;
@@ -12376,7 +12378,7 @@ function updatePlayer(dt) {
     ...(state.greeceUnlocked && typeof greeceDockOutputs !== 'undefined' ? greeceDockOutputs.filter((_, idx) => greeceDockBranches[idx]?.active) : []),
   ];
   for (const src of pickupStations) {
-    if (src === dropCounter && isEarlyOnboardingActive() &&
+    if (src === dropCounter && (guideReview || isEarlyOnboardingActive()) &&
         ((tutStepIdx !== 2 && tutStepIdx < 5) || !near(guidePickup, 1.25))) continue;
     if (near(src, 2.4) && state.carry.length < state.maxCarry && src.items.length > 0) {
       const fromPos = getStationSlotWorldPos(src, src.items.length - 1);
@@ -24738,8 +24740,23 @@ let guideIdle = 0;
 let guideMoved = 0;
 let guideRewarded = false;
 let guideLastAction = '';
+// Replay can visit a station when staff or an earlier purchase already did the job.
+function guideVisitOnly(index) {
+  if (!guideReview) return false;
+  switch (index) {
+    case 1: return state.clerkUnlocked || dropCounter.items.length > 0 || state.carry.length > 0;
+    case 2: return state.conveyorUnlocked || state.carry.length > 0;
+    case 3: return state.helperUnlocked || (state.conveyorUnlocked && !state.carry.length);
+    case 4: return state.clerkUnlocked || ((state.helperUnlocked || state.conveyorUnlocked) && !CASH_DESK.amount);
+    case 5: return couriers[0].tier > 0;
+    case 6: return state.clerkUnlocked;
+    case 7: return state.conveyorUnlocked;
+    case 8: return state.helperUnlocked;
+    default: return false;
+  }
+}
 function guideEvent(index) {
-  if (!isEarlyOnboardingActive() || tutStepIdx !== index || _isRestoringSave) return;
+  if (tutDone || (!guideReview && !isEarlyOnboardingActive()) || tutStepIdx !== index || _isRestoringSave) return;
   if (index === lastGuideStep) {
     finishTutorial(true);
     return;
@@ -24774,7 +24791,7 @@ function guideTask() {
   else if (tutStepIdx === 4) {
     goal('cash', RECEPTION_ZONE.x, RECEPTION_ZONE.z);
     if (!CASH_DESK.amount) note = tr('Courier en route. Wait behind the counter for payment.', 'Kurye yolda. Ödemeyi almak için tezgâhın arkasında bekle.');
-  } else if (guideReview) {
+  } else if (guideVisitOnly(tutStepIdx)) {
     // Replay points to the original location even after the upgrade is purchased.
     if (pad) goal('buy', pad.x, pad.z);
     else if (tutStepIdx === 5) goal('buy', courier.homeX + 1.55, 2.25);
@@ -24811,7 +24828,10 @@ function guideTask() {
       }
     }
   }
-  if (guideReview) return { target, action: 'review', note: '' };
+  if (guideVisitOnly(tutStepIdx)) {
+    note = tr('Walk to the marked spot to continue.', 'Devam etmek için işaretli noktaya yürü.');
+    return { target, action: 'visit', note };
+  }
   return { target, action, note };
 }
 
@@ -24972,7 +24992,6 @@ if (btnTutSkip) {
       if (tutCardEl) tutCardEl.style.display = 'none';
       return;
     }
-    if (guideReview && tutStepIdx < lastGuideStep) { tutStepIdx++; return; }
     finishTutorial(false);
   });
 }
@@ -25034,8 +25053,17 @@ function updateTutorial(dt) {
     return;
   }
 
+  let task = guideTask();
+  if (task.action === 'visit' && task.target) {
+    const distance = Math.hypot(player.position.x - task.target.x, player.position.z - task.target.z);
+    if (distance < (tutStepIdx === 3 ? LOAD_RADIUS : tutStepIdx >= 5 ? PAD_RADIUS : 1.15)) {
+      guideEvent(tutStepIdx);
+      if (tutDone) return;
+      task = guideTask();
+    }
+  }
   const step = guideSteps[tutStepIdx];
-  const {target, action, note} = guideTask();
+  const {target, action, note} = task;
   if (playerIsMoving || guideLastAction !== action) guideIdle = 0;
   else guideIdle += dt;
   guideLastAction = action;
@@ -25055,8 +25083,7 @@ function updateTutorial(dt) {
     setText(tutTitleEl, guideText(step[0], step[1]) + price);
     const hint = idle ? guideText('Follow the arrows. ', 'Okları takip et. ') : '';
     setText(tutDescEl, hint + (note || guideText(step[2], step[3])));
-    setText(btnTutSkip, guideReview ? (last ? guideText('Done','Bitir') : guideText('Next','İleri')) :
-      guideText('Skip','Atla'));
+    setText(btnTutSkip, guideText('Skip','Atla'));
     btnTutSkip.style.display = 'inline-block';
     tutProgFillEl.style.width = ((tutStepIdx + 1) / guideSteps.length * 100) + '%';
     tutRing.material.color.set(action === 'accept' ? '#4ade80' : '#fde047');
@@ -25449,7 +25476,7 @@ if (btnSettingTutorial) {
   btnSettingTutorial.addEventListener('click', () => {
     guideReview = tutDone || guideReview;
     tutDone = false;
-    if (guideReview) tutStepIdx = 0;
+    if (guideReview) { tutStepIdx = 0; guideMoved = 0; }
     guideIdle = 0;
     tutTipBanner = null;
     _lastTutRenderKey = '';
