@@ -18,6 +18,8 @@ import {
 export const ADMOB_CONFIG = {
   useTestAds: false,
   ios: {
+    debtRescueAdId: 'ca-app-pub-4162460203428290/8158477297',
+    milestoneAdId: 'ca-app-pub-4162460203428290/9279987276',
     rewardedAdId: 'ca-app-pub-4162460203428290/4862001206',
     interstitialAdId: 'ca-app-pub-4162460203428290/5179208743',
   },
@@ -181,16 +183,17 @@ function scheduleInitRetry() {
   }, delay);
 }
 
-async function preloadRewarded() {
+async function preloadRewarded(adId = ADMOB_CONFIG.ios.rewardedAdId) {
   if (!state.adMobReady || !state.canRequestAds || state.rewardedReady || state.rewardedLoading) return;
   clearRetryTimer('rewardedRetryTimer');
   state.rewardedLoading = true;
   try {
     await AdMob.prepareRewardVideoAd({
-      adId: ADMOB_CONFIG.ios.rewardedAdId,
+      adId,
       isTesting: ADMOB_CONFIG.useTestAds,
       npa: state.npa,
     });
+    state.rewardedUnit = adId;
     state.rewardedReady = true;
     state.rewardedRetryAttempt = 0;
     state.lastRewardedError = null;
@@ -204,7 +207,7 @@ async function preloadRewarded() {
   }
 }
 
-async function preloadInterstitial() {
+async function preloadInterstitial(adId = ADMOB_CONFIG.ios.milestoneAdId) {
   if (!state.adMobReady || !state.canRequestAds || state.interstitialLoading) return;
   if (state.interstitialReady && Date.now() - state.interstitialLoadedAt < INTERSTITIAL_MAX_AGE_MS) return;
   clearRetryTimer('interstitialRetryTimer');
@@ -212,10 +215,11 @@ async function preloadInterstitial() {
   state.interstitialReady = false;
   try {
     await AdMob.prepareInterstitial({
-      adId: ADMOB_CONFIG.ios.interstitialAdId,
+      adId,
       isTesting: ADMOB_CONFIG.useTestAds,
       npa: state.npa,
     });
+    state.interstitialUnit = adId;
     state.interstitialReady = true;
     state.interstitialLoadedAt = Date.now();
     state.interstitialRetryAttempt = 0;
@@ -463,6 +467,7 @@ export async function setNativeAdMuted(muted) {
 }
 
 export async function showNativeRewardedAd({
+  placement = 'reward',
   onLoadingStart,
   onLoadingEnd,
   onPause,
@@ -490,19 +495,21 @@ export async function showNativeRewardedAd({
     }
   }
 
-  // Ensure a rewarded ad is loaded before showing (give user clear loading feedback!)
+  // The native SDK caches one ad per format. Never show an ad for another placement.
+  const unit = placement === 'debtRescue' ? ADMOB_CONFIG.ios.debtRescueAdId : ADMOB_CONFIG.ios.rewardedAdId;
+  if (state.rewardedUnit !== unit) state.rewardedReady = false;
   if (!state.rewardedReady) {
     onLoadingStart?.();
     try {
       await Promise.race([
-        preloadRewarded(),
+        preloadRewarded(unit),
         new Promise((resolve) => setTimeout(resolve, 7500)),
       ]);
     } finally {
       onLoadingEnd?.();
     }
   }
-  if (!state.rewardedReady) {
+  if (!state.rewardedReady || state.rewardedUnit !== unit || !state.canRequestAds || state.showingAd) {
     onError?.('unfilled', state.lastRewardedError || { message: 'preloadRewarded timed out or returned no error' });
     onComplete?.();
     return;
@@ -610,8 +617,25 @@ export async function showNativeInterstitialAd({
     return;
   }
 
+  const unit = placement === 'milestone' ? ADMOB_CONFIG.ios.milestoneAdId : ADMOB_CONFIG.ios.interstitialAdId;
+  if (state.interstitialUnit !== unit) {
+    state.interstitialReady = false;
+    // Only wait on explicit restarts. Never interrupt gameplay with a delayed milestone.
+    if (placement !== 'milestone') {
+      state.showingAd = true;
+      try {
+        await Promise.race([preloadInterstitial(unit), new Promise(resolve => setTimeout(resolve, 1500))]);
+      } finally {
+        state.showingAd = false;
+      }
+      if (!state.interstitialReady || state.interstitialUnit !== unit || !state.canRequestAds) {
+        onComplete?.();
+        return;
+      }
+    }
+  }
   if (!state.interstitialReady || now - state.interstitialLoadedAt >= INTERSTITIAL_MAX_AGE_MS) {
-    preloadInterstitial();
+    preloadInterstitial(unit);
     onComplete?.();
     return;
   }

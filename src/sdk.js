@@ -312,6 +312,7 @@ export const CrazySDK = {
         });
       } else {
         nativeBridge.showNativeRewardedAd({
+          placement,
           onLoadingStart,
           onLoadingEnd,
           onPause: () => {

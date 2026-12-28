@@ -11378,7 +11378,7 @@ CrazySDK.setAdLifecycleHooks({
   },
 });
 
-function showRewardedAd(onReward) {
+function showRewardedAd(onReward, placement = 'reward') {
   if (state.adActive) return;
   if (!CrazySDK.adsAvailable) {
     showSysToast('📺 Rewarded ads are currently disabled.');
@@ -11425,6 +11425,7 @@ function showRewardedAd(onReward) {
       }
     },
     {
+      placement,
       onLoadingStart: () => {
         loadingToastActive = true;
         showSysToast('📺 Loading ad...', 8000);
@@ -11910,7 +11911,7 @@ if (btnDebtRescueAd) {
       playFanfare();
       saveEmpireProgress(true);
       updateHUD();
-    });
+    }, 'debtRescue');
   });
 }
 
