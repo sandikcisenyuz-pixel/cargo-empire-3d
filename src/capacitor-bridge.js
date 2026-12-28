@@ -16,12 +16,12 @@ import {
 // ADMOB CONFIGURATION (Production iOS AdMob Unit IDs for Cargo Empire 3D)
 // =====================================================================
 export const ADMOB_CONFIG = {
-  useTestAds: false,
+  useTestAds: true,
   ios: {
-    debtRescueAdId: 'ca-app-pub-4162460203428290/8158477297',
-    milestoneAdId: 'ca-app-pub-4162460203428290/9279987276',
-    rewardedAdId: 'ca-app-pub-4162460203428290/4862001206',
-    interstitialAdId: 'ca-app-pub-4162460203428290/5179208743',
+    debtRescueAdId: 'ca-app-pub-3940256099942544/1712485313',
+    milestoneAdId: 'ca-app-pub-3940256099942544/4411468910',
+    rewardedAdId: 'ca-app-pub-3940256099942544/1712485313',
+    interstitialAdId: 'ca-app-pub-3940256099942544/4411468910',
   },
   minRestartInterstitialIntervalMs: 90_000,   // Explicit Restart / New Run / Franchise breaks
   minMilestoneInterstitialIntervalMs: 210_000, // Natural mid-session breaks (3.5 min)
@@ -190,15 +190,15 @@ async function preloadRewarded(adId = ADMOB_CONFIG.ios.rewardedAdId) {
   try {
     await AdMob.prepareRewardVideoAd({
       adId,
-      isTesting: ADMOB_CONFIG.useTestAds,
+      isTesting: false, // Use explicit iOS demo IDs above. Plugin auto-selection overrides the interstitial ID.
       npa: state.npa,
     });
     state.rewardedUnit = adId;
-    state.rewardedReady = true;
+    state.rewardedReady = true; reportTest("Rewarded");
     state.rewardedRetryAttempt = 0;
     state.lastRewardedError = null;
   } catch (err) {
-    console.warn('[AdMob] Rewarded preload failed:', err);
+    reportTest('Rewarded',err);
     state.lastRewardedError = err;
     state.rewardedReady = false;
     scheduleRewardedRetry();
@@ -216,15 +216,15 @@ async function preloadInterstitial(adId = ADMOB_CONFIG.ios.milestoneAdId) {
   try {
     await AdMob.prepareInterstitial({
       adId,
-      isTesting: ADMOB_CONFIG.useTestAds,
+      isTesting: false, // Use explicit iOS demo IDs above. Plugin auto-selection overrides the interstitial ID.
       npa: state.npa,
     });
     state.interstitialUnit = adId;
-    state.interstitialReady = true;
+    state.interstitialReady = true; reportTest("Interstitial");
     state.interstitialLoadedAt = Date.now();
     state.interstitialRetryAttempt = 0;
   } catch (err) {
-    console.warn('[AdMob] Interstitial preload failed:', err);
+    reportTest('Interstitial',err);
     state.interstitialReady = false;
     scheduleInterstitialRetry();
   } finally {
@@ -319,7 +319,7 @@ async function initAdMobAsync(initialDelayMs = 900) {
     await runATTFlow();
 
     // 3. Only initialize Google Mobile Ads SDK if UMP permits requesting ads
-    if (!state.canRequestAds) {
+    if (!state.canRequestAds) { reportTest("Consent","Ads not permitted");
       state.adMobReady = false;
       state.onAdMobReady?.(false);
       notifyInitSettled();
@@ -330,7 +330,7 @@ async function initAdMobAsync(initialDelayMs = 900) {
     notifyInitSettled();
   } catch (err) {
     console.warn('[AdMob] Init failed (will retry when online/foreground):', err);
-    state.lastInitError = err;
+    state.lastInitError = err; reportTest("Init",err);
     state.adMobReady = false;
     state.onAdMobReady?.(false);
     notifyInitSettled();
@@ -567,7 +567,7 @@ export async function showNativeRewardedAd({
       })
     );
     handles.push(
-      await AdMob.addListener(RewardAdPluginEvents.FailedToShow, (err) => {
+      await AdMob.addListener(RewardAdPluginEvents.FailedToShow, (err) => { reportTest("Rewarded",err || "Show failed");
         finish(false, 'unfilled', err);
       })
     );
@@ -686,7 +686,7 @@ export async function showNativeInterstitialAd({
       })
     );
     handles.push(
-      await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, () => {
+      await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, (err) => { reportTest("Interstitial",err || "Show failed");
         finish(false);
       })
     );
@@ -775,4 +775,21 @@ export function hapticVibrate(duration = 18) {
   state.lastHapticAt = now;
   const clamped = Math.max(8, Math.min(80, Math.round(Number(duration) || 18)));
   Haptics.vibrate({ duration: clamped }).catch(() => {});
+}
+
+const testStatus = {Rewarded:'waiting',Interstitial:'waiting'};
+function reportTest(k,err) {
+  testStatus[k]=err ? String(err.code??'')+' '+String(err.message||err).slice(0,150) : 'ready';
+  let el=document.getElementById('ad-test-status');
+  if(!el){
+    el=document.createElement('button');
+    el.id='ad-test-status';
+    el.style.cssText='position:fixed;bottom:6%;left:25%;max-width:50%;z-index:2147483647;background:#101931ee;color:white;font:11px system-ui;border:1px solid #ffc444;border-radius:8px;padding:5px;white-space:pre-wrap';
+    el.onclick=()=>{el.dataset.small=el.dataset.small?'':'1';renderTest(el)};
+    document.body.append(el);
+  }
+  renderTest(el);
+}
+function renderTest(el){
+  el.textContent='TEST ADS'+(el.dataset.small?'':' | '+Object.entries(testStatus).map(([k,v])=>k+' '+v).join(' | '));
 }

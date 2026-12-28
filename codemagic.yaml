@@ -1,34 +1,6 @@
 workflows:
-  ios-simulator-check:
-    name: iOS Simulator Verification (No Signing Required)
-    max_build_duration: 60
-    instance_type: mac_mini_m2
-    environment:
-      node: 24
-      xcode: latest
-    scripts:
-      - name: Install npm dependencies
-        script: npm ci
-      - name: Build Capacitor web bundle
-        script: npm run build:web
-      - name: Sync Capacitor iOS (SPM)
-        script: npx cap sync ios
-      - name: Build unsigned Simulator app
-        script: |
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath ios/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-    artifacts:
-      - ios/DerivedData/Build/Products/Release-iphonesimulator/App.app
-
-  ios-release-testflight:
-    name: iOS App Store / TestFlight Release
+  ios-internal-ads:
+    name: AdMob iOS Demo - Internal TestFlight Only
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
@@ -53,17 +25,27 @@ workflows:
         script: npx cap sync ios
       - name: Increment iOS build number
         script: |
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo "0")
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          [[ "$LATEST_BUILD_NUMBER" =~ ^[0-9]+$ ]] || exit 1
           NEXT_BUILD=$((LATEST_BUILD_NUMBER + 1))
           echo "Setting CURRENT_PROJECT_VERSION=$NEXT_BUILD"
           sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $NEXT_BUILD;/g" ios/App/App.xcodeproj/project.pbxproj
       - name: Apply Codemagic code signing profiles
-        script: xcode-project use-profiles --project "$XCODE_PROJECT"
+        script: |
+          set -e
+          xcode-project use-profiles --project "$XCODE_PROJECT"
+          PLIST="$HOME/export_options.plist"
+          plutil -replace testFlightInternalTestingOnly -bool YES "$PLIST"
+          test "$(plutil -extract testFlightInternalTestingOnly raw "$PLIST")" = "true"
+          grep -q '3940256099942544/1712485313' www/src/capacitor-bridge.js
+          grep -q '3940256099942544/4411468910' www/src/capacitor-bridge.js
+          if grep -q '4162460203428290/' www/src/capacitor-bridge.js; then exit 1; fi
       - name: Build signed IPA
         script: |
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
-            --scheme "$XCODE_SCHEME"
+            --scheme "$XCODE_SCHEME" \
+            --export-options-plist "$HOME/export_options.plist"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
