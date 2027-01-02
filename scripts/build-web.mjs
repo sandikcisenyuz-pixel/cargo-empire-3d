@@ -6,6 +6,16 @@ import * as esbuild from 'esbuild';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
+// Internal build only. Preserve UMP phase and numeric code without exposing device data.
+const executor = path.join(ROOT,'node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/Consent/ConsentExecutor.swift');
+const oldSwift = fs.readFileSync(executor,'utf8');
+if (!oldSwift.includes('UMP INFO ')) {
+  const updated = oldSwift.replace('if error != nil {','if let umpError = error {')
+    .replace('call.reject("Request consent info failed")','call.reject("UMP INFO " + String((umpError as NSError).code))')
+    .replace('call.reject("Request consent info failed")','call.reject("UMP FORM " + String((error as NSError).code))');
+  if (!updated.includes('let umpError = error') || !updated.includes('UMP FORM ')) throw Error('Check UMP plugin version');
+  fs.writeFileSync(executor,updated);
+}
 const OUT_DIR = path.join(ROOT, 'www');
 
 function ensureCleanDir(dir) {

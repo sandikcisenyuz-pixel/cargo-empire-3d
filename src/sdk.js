@@ -115,6 +115,7 @@ export const CrazySDK = {
   adDiagnosticLabel() {
     const d = nativeBridge?.getAdDiagnostics?.();
     if (!d) return this.initialized ? 'BRIDGE' : 'START';
+    if (d.consent === 'pending' && /^UMP (INFO|FORM) -?[0-9]+$/.test(d.initError)) return d.initError;
     if (d.consent === 'pending') return d.initError === 'UMP timeout' ? 'UMP TIMEOUT' : d.initError ? 'UMP ERROR' : 'UMP WAIT';
     if (d.consent === 'blocked') return 'UMP BLOCKED';
     if (!d.ready) return d.initError ? 'SDK ERROR' : 'ATT / SDK';

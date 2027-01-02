@@ -153,3 +153,12 @@ test('internal build exclusively requests Google demo units and exposes load sta
  assert.deepEqual(calls.filter(c=>c.method.startsWith('prepare')).map(c=>c.options.adId),['ca-app-pub-3940256099942544/1712485313','ca-app-pub-3940256099942544/4411468910']);
  assert.match(sdk.adDiagnosticLabel(),/R loaded.*I loaded/);
 });
+
+test('UMP errors retain native code and retry without bypassing consent',async()=>{
+ let n=0;
+ const {calls,sdk,fire}=await simulate({requestConsentInfo(){if(!n++)throw Error('UMP INFO 3');return {canRequestAds:true}}},true,bundle(true));
+ assert.equal(sdk.adDiagnosticLabel(),'UMP INFO 3');
+ assert.equal(calls.length,1);
+ await fire(8000);
+ assert.equal(sdk.adStartupStatus(),'ready');
+});
