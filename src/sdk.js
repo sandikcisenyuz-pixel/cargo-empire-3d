@@ -112,6 +112,25 @@ export const CrazySDK = {
     return () => muteListeners.delete(fn);
   },
 
+  adDiagnosticLabel() {
+    const d = nativeBridge?.getAdDiagnostics?.();
+    if (!d) return this.initialized ? 'BRIDGE' : 'START';
+    if (d.consent === 'pending') return d.initError === 'UMP timeout' ? 'UMP TIMEOUT' : d.initError ? 'UMP ERROR' : 'UMP WAIT';
+    if (d.consent === 'blocked') return 'UMP BLOCKED';
+    if (!d.ready) return d.initError ? 'SDK ERROR' : 'ATT / SDK';
+    return 'R ' + (d.rewarded.status || '-') + ' ' + (d.rewarded.code ?? '') + ' / I ' + (d.interstitial.status || '-');
+  },
+
+  adStartupStatus() {
+    if (!this.isNative) return 'web';
+    if (this.adsAvailable) return 'ready';
+    const info = nativeBridge?.getAdDiagnostics?.();
+    if (!info) return this.initialized ? 'bridge' : 'starting';
+    if (info.consent === 'blocked') return 'blocked';
+    if (info.initializing) return 'starting';
+    return info.consent === 'pending' ? 'consentRetry' : 'sdkRetry';
+  },
+
   onAdsAvailabilityChange(fn) {
     adsAvailabilityListeners.add(fn);
     fn(this.adsAvailable);

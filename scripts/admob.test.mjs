@@ -7,12 +7,14 @@ import { buildSync } from 'esbuild';
 // Bundle the actual SDK and Capacitor proxies. Only the iOS message transport is simulated.
 const swift = readFileSync('node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/AdMobPlugin.swift','utf8');
 const methods = Array.from(swift.matchAll(/CAPPluginMethod\(name: "([^"]+)", returnType: CAPPluginReturnPromise/g), m => m[1]);
-const source = buildSync({
+const bundle = demo => buildSync({
+  define: { INTERNAL_DEMO: String(demo) },
   stdin: { contents: "export {CrazySDK} from './src/sdk.js'; export {getAdDiagnostics} from './src/capacitor-bridge.js'", resolveDir: process.cwd() },
   platform:'browser', format:'iife', globalName:'api', bundle:true, write:false,
 }).outputFiles[0].text;
 
-async function simulate(overrides = {}, native = true) {
+const source = bundle(false);
+async function simulate(overrides = {}, native = true, code = source) {
   const calls = [], timers = new Map();
   const transport = {
     requestConsentInfo: () => ({canRequestAds:true, status:'NOT_REQUIRED'}),
@@ -40,7 +42,7 @@ async function simulate(overrides = {}, native = true) {
     },
   };
   context.window=context;
-  vm.runInNewContext(source,context);
+  vm.runInNewContext(code,context);
   const {CrazySDK:sdk,getAdDiagnostics:stats}=context.api;
   async function fire(ms){
     const fn=[...timers.keys()].find(f=>timers.get(f)===ms);
@@ -131,4 +133,23 @@ test('consent errors cannot start the SDK or load ads',async()=>{
     assert.deepEqual(calls.map(x=>x.method),['requestConsentInfo']);
     assert.equal(stats().consent,'pending');
   }
+});
+
+test('native ad buttons distinguish blocked, retrying and ready states',async()=>{
+  const blocked=await simulate({requestConsentInfo:()=>({canRequestAds:false})});
+  assert.equal(blocked.sdk.adStartupStatus(),'blocked');
+  let n=0;
+  const pending=await simulate({requestConsentInfo(){if(!n++)throw Error('offline');return {canRequestAds:true}}});
+  assert.equal(pending.sdk.adStartupStatus(),'consentRetry');
+  await pending.fire(8000);
+  assert.equal(pending.sdk.adStartupStatus(),'ready');
+  const failed=await simulate({initialize(){throw Error('offline')}});
+  assert.equal(failed.sdk.adStartupStatus(),'sdkRetry');
+  assert.equal((await simulate({},false)).sdk.adStartupStatus(),'web');
+});
+
+test('internal build exclusively requests Google demo units and exposes load status', async()=>{
+ const {calls,sdk}=await simulate({},true,bundle(true));
+ assert.deepEqual(calls.filter(c=>c.method.startsWith('prepare')).map(c=>c.options.adId),['ca-app-pub-3940256099942544/1712485313','ca-app-pub-3940256099942544/4411468910']);
+ assert.match(sdk.adDiagnosticLabel(),/R loaded.*I loaded/);
 });

@@ -3255,7 +3255,7 @@ function updateHUD() {
       }
       if (btnDebtRescueAd) {
         const showRescueBtn =
-          CrazySDK.adsAvailable &&
+          (CrazySDK.isNative || CrazySDK.adsAvailable) &&
           (state.debtTimer <= 12 || Math.abs(state.cash) >= Math.abs(limit) * 0.72);
         btnDebtRescueAd.style.display = showRescueBtn ? 'block' : 'none';
         if (showRescueBtn) {
@@ -25526,8 +25526,36 @@ CrazySDK.onPlatformMuteChange(() => {
   syncAudioContextState();
   updateSettingsUI();
 });
+// Explain unavailable native ads before any reward handler changes game state.
+document.addEventListener('click', (event) => {
+  if (!CrazySDK.isNative || CrazySDK.adsAvailable || !event.target.closest?.('button.cg-ad-only')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const messages = {
+    starting: ['Ads are starting. Please wait.', 'Reklamlar hazırlanıyor. Lütfen bekle.'],
+    bridge: ['Ad module unavailable. Restart the game.', 'Reklam modülü açılamadı. Oyunu yeniden başlat.'],
+    blocked: ['Privacy settings prevent ad requests.', 'Gizlilik ayarları reklam isteğine izin vermiyor.'],
+    consentRetry: ['Retrying the privacy check. Check your connection.', 'Gizlilik kontrolü tekrar deneniyor. Bağlantını kontrol et.'],
+    sdkRetry: ['Retrying ad startup.', 'Reklam hizmeti yeniden başlatılıyor.']
+  };
+  const message = messages[CrazySDK.adStartupStatus()] || messages.starting;
+  showSysToast(message[userSettings.lang === 'tr' ? 1 : 0], 4000);
+}, true);
+// Internal TestFlight only. Local status label, no device identifiers or network calls.
+if (CrazySDK.isNative && btnAdCash) {
+  const diag = document.createElement('div');
+  diag.style.cssText = 'font: bold 12px sans-serif; background:#111; color:#fff; padding:4px; text-align:center';
+  btnAdCash.after(diag);
+  const update = () => {
+    const label = 'TEST ADS | ' + CrazySDK.adDiagnosticLabel();
+    if (diag.textContent !== label) diag.textContent = label;
+  };
+  update();
+  setInterval(update, 1500);
+}
 CrazySDK.onAdsAvailabilityChange((avail) => {
-  document.body.classList.toggle('ads-disabled', !avail);
+  document.body.classList.toggle('ads-disabled', !avail && !CrazySDK.isNative);
+  document.body.classList.toggle('ads-pending', !avail && CrazySDK.isNative);
 });
 CrazySDK.onPrivacyOptionsChange?.((req) => {
   if (pausePrivacyRowEl) pausePrivacyRowEl.style.display = req ? 'flex' : 'none';

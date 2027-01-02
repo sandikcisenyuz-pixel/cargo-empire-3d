@@ -191,7 +191,9 @@ async function requestLoad(format, adId, prepare) {
   Object.assign(stats, { attempts: stats.attempts + 1, unit: adId.split('/')[1], status: 'loading', code: null });
   console.info('[AdMob] prepare', format, stats.unit, stats.attempts);
   try {
-    await prepare({ adId, isTesting: ADMOB_CONFIG.useTestAds, npa: state.npa });
+    // Google iOS demo units only for this internal diagnostic branch.
+    const demoId = format === 'rewarded' ? '1712485313' : '4411468910';
+    await prepare({ adId: typeof INTERNAL_DEMO !== 'undefined' && INTERNAL_DEMO ? 'ca-app-pub-3940256099942544/' + demoId : adId, isTesting: false, npa: state.npa });
     stats.status = 'loaded';
     console.info('[AdMob] loaded', format, stats.unit);
   } catch (error) {

@@ -42,6 +42,7 @@ async function main() {
     entryPoints: [path.join(ROOT, 'src/capacitor-bridge.js')],
     outfile: path.join(OUT_DIR, 'src/capacitor-bridge.js'),
     bundle: true,
+    define: { INTERNAL_DEMO: 'true' },
     format: 'esm',
     platform: 'browser',
     target: ['safari15', 'ios15'],
