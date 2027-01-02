@@ -68,7 +68,8 @@ const state = {
   adMobInitInFlight: false,
   adMobInitSettled: false,
   adMobReady: false,
-  canRequestAds: true,
+  canRequestAds: false,
+  consentPending: true,
   privacyOptionsRequired: false,
   showingAd: false,
   rewardedReady: false,
@@ -150,31 +151,31 @@ function clearRetryTimer(key) {
   }
 }
 
-function scheduleRewardedRetry() {
+function scheduleRewardedRetry(adId) {
   clearRetryTimer('rewardedRetryTimer');
   if (!state.adMobReady || state.rewardedReady || state.rewardedLoading) return;
   const delay = Math.min(60_000, 4_000 * Math.pow(2, state.rewardedRetryAttempt));
   state.rewardedRetryAttempt = Math.min(5, state.rewardedRetryAttempt + 1);
   state.rewardedRetryTimer = setTimeout(() => {
     state.rewardedRetryTimer = null;
-    preloadRewarded();
+    preloadRewarded(adId);
   }, delay);
 }
 
-function scheduleInterstitialRetry() {
+function scheduleInterstitialRetry(adId) {
   clearRetryTimer('interstitialRetryTimer');
   if (!state.adMobReady || state.interstitialLoading) return;
   const delay = Math.min(60_000, 5_000 * Math.pow(2, state.interstitialRetryAttempt));
   state.interstitialRetryAttempt = Math.min(5, state.interstitialRetryAttempt + 1);
   state.interstitialRetryTimer = setTimeout(() => {
     state.interstitialRetryTimer = null;
-    preloadInterstitial();
+    preloadInterstitial(adId);
   }, delay);
 }
 
 function scheduleInitRetry() {
   clearRetryTimer('initRetryTimer');
-  if (state.adMobReady || state.adMobInitInFlight || !state.canRequestAds) return;
+  if (state.adMobReady || state.adMobInitInFlight || (!state.canRequestAds && !state.consentPending)) return;
   const delay = Math.min(60_000, 8_000 * Math.pow(2, state.initRetryAttempt));
   state.initRetryAttempt = Math.min(4, state.initRetryAttempt + 1);
   state.initRetryTimer = setTimeout(() => {
@@ -183,16 +184,41 @@ function scheduleInitRetry() {
   }, delay);
 }
 
+// Counts bridge calls, not server-side impressions. No device or player data.
+const loads = { rewarded: { attempts: 0 }, interstitial: { attempts: 0 } };
+async function requestLoad(format, adId, prepare) {
+  const stats = loads[format];
+  Object.assign(stats, { attempts: stats.attempts + 1, unit: adId.split('/')[1], status: 'loading', code: null });
+  console.info('[AdMob] prepare', format, stats.unit, stats.attempts);
+  try {
+    await prepare({ adId, isTesting: ADMOB_CONFIG.useTestAds, npa: state.npa });
+    stats.status = 'loaded';
+    console.info('[AdMob] loaded', format, stats.unit);
+  } catch (error) {
+    stats.status = 'failed';
+    stats.code = error?.code ?? 'unknown';
+    throw error;
+  }
+}
+
+export function getAdDiagnostics() {
+  return {
+    native: Capacitor.isNativePlatform(), testing: ADMOB_CONFIG.useTestAds,
+    consent: state.consentPending ? 'pending' : state.canRequestAds ? 'allowed' : 'blocked',
+    ready: state.adMobReady, initializing: state.adMobInitInFlight,
+    initError: state.lastInitError?.message ?? null,
+    rewarded: { ...loads.rewarded, retry: !!state.rewardedRetryTimer },
+    interstitial: { ...loads.interstitial, retry: !!state.interstitialRetryTimer },
+  };
+}
+
 async function preloadRewarded(adId = ADMOB_CONFIG.ios.rewardedAdId) {
   if (!state.adMobReady || !state.canRequestAds || state.rewardedReady || state.rewardedLoading) return;
   clearRetryTimer('rewardedRetryTimer');
   state.rewardedLoading = true;
   try {
-    await AdMob.prepareRewardVideoAd({
-      adId,
-      isTesting: ADMOB_CONFIG.useTestAds,
-      npa: state.npa,
-    });
+    await requestLoad('rewarded', adId, options => AdMob.prepareRewardVideoAd(options));
+    if (!state.canRequestAds) return;
     state.rewardedUnit = adId;
     state.rewardedReady = true;
     state.rewardedRetryAttempt = 0;
@@ -201,9 +227,9 @@ async function preloadRewarded(adId = ADMOB_CONFIG.ios.rewardedAdId) {
     console.warn('[AdMob] Rewarded preload failed:', err);
     state.lastRewardedError = err;
     state.rewardedReady = false;
-    scheduleRewardedRetry();
   } finally {
     state.rewardedLoading = false;
+    if (!state.rewardedReady && state.canRequestAds) scheduleRewardedRetry(adId);
   }
 }
 
@@ -214,11 +240,8 @@ async function preloadInterstitial(adId = ADMOB_CONFIG.ios.milestoneAdId) {
   state.interstitialLoading = true;
   state.interstitialReady = false;
   try {
-    await AdMob.prepareInterstitial({
-      adId,
-      isTesting: ADMOB_CONFIG.useTestAds,
-      npa: state.npa,
-    });
+    await requestLoad('interstitial', adId, options => AdMob.prepareInterstitial(options));
+    if (!state.canRequestAds) return;
     state.interstitialUnit = adId;
     state.interstitialReady = true;
     state.interstitialLoadedAt = Date.now();
@@ -226,9 +249,9 @@ async function preloadInterstitial(adId = ADMOB_CONFIG.ios.milestoneAdId) {
   } catch (err) {
     console.warn('[AdMob] Interstitial preload failed:', err);
     state.interstitialReady = false;
-    scheduleInterstitialRetry();
   } finally {
     state.interstitialLoading = false;
+    if (!state.interstitialReady && state.canRequestAds) scheduleInterstitialRetry(adId);
   }
 }
 
@@ -240,10 +263,13 @@ function setPrivacyOptionsRequired(req) {
 }
 
 async function runConsentFlow() {
+  state.canRequestAds = false;
+  state.consentPending = true;
+  let timeout;
   try {
     let consentInfo = await Promise.race([
       AdMob.requestConsentInfo({ tagForUnderAgeOfConsent: false }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('UMP timeout')), 6000)),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('UMP timeout')), 10000); }),
     ]);
 
     if (
@@ -256,15 +282,11 @@ async function runConsentFlow() {
     const privacyReq = consentInfo?.privacyOptionsRequirementStatus === 'REQUIRED';
     setPrivacyOptionsRequired(privacyReq);
 
-    if (typeof consentInfo?.canRequestAds === 'boolean') {
-      state.canRequestAds = consentInfo.canRequestAds;
-    } else {
-      state.canRequestAds = true;
-    }
-  } catch (err) {
-    // Graceful fallback if offline or no UMP message configured yet in AdMob console
-    console.warn('[AdMob] UMP consent check skipped/failed:', err);
-    state.canRequestAds = true;
+    if (typeof consentInfo?.canRequestAds !== 'boolean') throw new Error('Missing UMP permission');
+    state.canRequestAds = consentInfo.canRequestAds;
+    state.consentPending = false;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -290,7 +312,9 @@ async function startAdMobSDK() {
   await AdMob.initialize({
     initializeForTesting: ADMOB_CONFIG.useTestAds,
   });
+  if (!state.canRequestAds) return;
   state.adMobReady = true;
+  state.lastInitError = null;
   state.initRetryAttempt = 0;
   clearRetryTimer('initRetryTimer');
   if (state.lastSentMuted !== null) {
@@ -315,17 +339,15 @@ async function initAdMobAsync(initialDelayMs = 900) {
     // 1. Google UMP (GDPR / EEA / UK) consent flow first
     await runConsentFlow();
 
-    // 2. Apple App Tracking Transparency (ATT) prompt on iOS
-    await runATTFlow();
-
-    // 3. Only initialize Google Mobile Ads SDK if UMP permits requesting ads
     if (!state.canRequestAds) {
+      console.info('[AdMob] UMP does not permit requests');
       state.adMobReady = false;
       state.onAdMobReady?.(false);
       notifyInitSettled();
       return;
     }
 
+    await runATTFlow();
     await startAdMobSDK();
     notifyInitSettled();
   } catch (err) {
@@ -334,9 +356,9 @@ async function initAdMobAsync(initialDelayMs = 900) {
     state.adMobReady = false;
     state.onAdMobReady?.(false);
     notifyInitSettled();
-    scheduleInitRetry();
   } finally {
     state.adMobInitInFlight = false;
+    if (!state.adMobReady) scheduleInitRetry();
   }
 }
 
@@ -345,18 +367,18 @@ export async function showAdPrivacyOptions() {
   try {
     await AdMob.showPrivacyOptionsForm();
     const consentInfo = await AdMob.requestConsentInfo({ tagForUnderAgeOfConsent: false }).catch(() => null);
-    if (consentInfo) {
-      setPrivacyOptionsRequired(consentInfo.privacyOptionsRequirementStatus === 'REQUIRED');
-      if (typeof consentInfo.canRequestAds === 'boolean') {
-        state.canRequestAds = consentInfo.canRequestAds;
-      }
-    }
+    if (consentInfo) setPrivacyOptionsRequired(consentInfo.privacyOptionsRequirementStatus === 'REQUIRED');
+    state.consentPending = typeof consentInfo?.canRequestAds !== 'boolean';
+    state.canRequestAds = consentInfo?.canRequestAds === true;
     if (state.canRequestAds && !state.adMobReady) {
-      await startAdMobSDK();
+      await initAdMobAsync(0);
     } else if (!state.canRequestAds) {
       state.adMobReady = false;
       state.rewardedReady = false;
       state.interstitialReady = false;
+      clearRetryTimer('rewardedRetryTimer');
+      clearRetryTimer('interstitialRetryTimer');
+      scheduleInitRetry();
       state.onAdMobReady?.(false);
     } else if (state.adMobReady) {
       // Refresh cached ads with updated consent signals
@@ -374,7 +396,7 @@ export async function showAdPrivacyOptions() {
 
 function handleConnectivityOrResume() {
   if (!Capacitor.isNativePlatform()) return;
-  if (!state.adMobReady && !state.adMobInitInFlight && state.canRequestAds) {
+  if (!state.adMobReady && !state.adMobInitInFlight && (state.canRequestAds || state.consentPending)) {
     state.initRetryAttempt = 0;
     initAdMobAsync(0);
     return;
@@ -410,6 +432,9 @@ export async function initNativeBridge({ onAdMobReady, onPrivacyOptionsChange } 
     return { adMobReady: false, privacyOptionsRequired: false };
   }
 
+  // Ad startup must not depend on the status bar or lifecycle plugin resolving.
+  initAdMobAsync(900);
+
   // 1. Fullscreen landscape status bar
   try {
     await StatusBar.hide();
@@ -439,9 +464,6 @@ export async function initNativeBridge({ onAdMobReady, onPrivacyOptionsChange } 
 
   // Pre-warm iOS UISelectionFeedbackGenerator so ultra-light micro-ticks fire immediately
   prepareHapticSelection();
-
-  // 4. Kick off UMP + ATT + AdMob initialization asynchronously after first frame (never stalls splash/loading!)
-  initAdMobAsync(900);
 
   return {
     adMobReady: state.adMobReady,
